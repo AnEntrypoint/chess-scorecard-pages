@@ -52,6 +52,8 @@ function makeBox(spec) {
 
 globalThis.spawn = (spec) => makeBox(spec);
 globalThis.on = (name, fn) => { if (name === "frame") callbacks.push(fn); };
+globalThis.having = () => [];
+globalThis.me = null;
 globalThis.canvas = canvas;
 globalThis.pointer = pointer;
 
