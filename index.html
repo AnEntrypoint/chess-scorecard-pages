@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chess Scorecard</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="A chess assistant on a scorecard: play or paste a position, see the best move pencilled in, the top three lines, an eval bar and a grade on every move.">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #f3ead3; overscroll-behavior: none; }
+#glass { position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+#glass > * { position: absolute; box-sizing: border-box; }
+</style>
+<script type="importmap">
+{ "imports": { "lib/sound": "./lib/sound.js" } }
+</script>
+</head>
+<body>
+<div id="glass"></div>
+<script src="./runtime.js"></script>
+<script type="module" src="./board.js"></script>
+</body>
+</html>
