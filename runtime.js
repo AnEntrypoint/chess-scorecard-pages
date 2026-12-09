@@ -10,7 +10,7 @@ let lastFrame = null;
 let seq = 0;
 
 const FONT_FIX = '"Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", serif';
-const fixFonts = (css) => css.replace(/font-family:\s*"cdn\/[^"]*"/g, `font-family: ${FONT_FIX}`);
+const fixFonts = (css) => css.replace(/font-family:\s*"cdn\/[^"]*"/g, `font-family: ${FONT_FIX}`).replace(/cdn\//g, "assets/");
 
 function compile(id, css) {
   const nested = [];
