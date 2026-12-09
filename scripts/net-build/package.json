@@ -1,6 +1,7 @@
 {
   "name": "chesshelper-net-build",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "nostr-tools": "^2.25.2",

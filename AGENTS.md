@@ -1,5 +1,7 @@
 # Chess Scorecard, static port
 
+Licensed under the MIT License (see LICENSE).
+
 This folder is the GitHub Pages build of @lanmower/chess-scorecard. It runs entirely in the browser: no server, no Spawn runtime, nothing sent anywhere.
 
 - board.js, chess/engine.js and chess/openings.js and chess/tactics.js are generated from the game clone by scripts/sync.sh (comments stripped). Edit the game, then run the script; do not edit these files by hand.
