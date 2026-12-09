@@ -2,9 +2,8 @@ import { Position, Searcher, START, MATE, scoreText, mFrom, mTo, mPromo, sqName 
 import { sound } from "lib/sound";
 import { BOOK } from "./chess/openings.js";
 const PAPER = "#f3ead3", RULE = "#d8cfe3", INK = "#4b3b78", INK_SOFT = "rgba(75,59,120,.55)", TURMERIC = "#d39a14", PENCIL = "#c2412d", BROWN = "#6e5a3c";
-const LIGHT = "#efe4c6", DARK = "#9f8bb9";
-const PIECE_FONT = "cdn/value.4131297ec53f7cc74756459bc78e800e813f955b7cb848f342c77a9aec2371b9.ttf";
-const FILLED = ["", "♟", "♞", "♝", "♜", "♛", "♚"], OUTLINE = ["", "♙", "♘", "♗", "♖", "♕", "♔"];
+const LIGHT = "#efe3c4", DARK = "#8d7aac";
+const PIECES = "cdn/value.5e82dc23c41055c670fe5707afe7edf622710322d7f263c3bb938fd74f6565e9.png";
 const SFX_MOVE = "cdn/sfx-wooden-chess-piece-set-down-on-a-wooden-board.mp3";
 const SFX_TAKE = "cdn/sfx-wooden-chess-piece-knocks-another-off-the-board-capture.mp3";
 const SFX_CHECK = "cdn/sfx-two-sharp-wooden-taps-on-a-chessboard.mp3";
@@ -28,15 +27,15 @@ let branches = [], judge = null;
 let muted = false, setup = null;
 const stats = { lessons: new Set, puzzles: 0, puzzleTries: 0, vision: 0, openings: new Set, openMiss: 0, endgames: new Set, judge: [0, 0], guess: [0, 0], blind: 0, best: 0, played: 0 };
 const SKILLS = [
-  { k: "lessons", name: "Ideas", what: "ten ideas every player uses, each a position to solve", prog: () => [stats.lessons.size, 10, `${stats.lessons.size} of 10 learned`] },
-  { k: "openings", name: "Openings", what: "drill 30 book lines until they're automatic", prog: () => [stats.openings.size, 30, `${stats.openings.size} of 30 lines`] },
-  { k: "puzzles", name: "Tactics", what: "your own mistakes, back as puzzles", prog: () => [stats.puzzles, 10, stats.puzzleTries ? `${stats.puzzles} solved of ${stats.puzzleTries}` : "needs a game"] },
-  { k: "endgame", name: "Endgames", what: "six endings every player must win or hold", prog: () => [stats.endgames.size, 6, `${stats.endgames.size} of 6 mastered`] },
-  { k: "vision", name: "Board vision", what: "name a square, find it, 30 seconds", prog: () => [stats.vision, 25, stats.vision ? `best ${stats.vision} squares` : "not tried yet"] },
-  { k: "blind", name: "Calculation", what: "play with the pieces hidden", prog: () => [stats.blind, 40, `${stats.blind} blind moves`] },
-  { k: "judge", name: "Evaluation", what: "call who's better before the engine does", prog: () => [stats.judge[0], 15, stats.judge[1] ? `${stats.judge[0]} of ${stats.judge[1]} right` : "not tried yet"] },
-  { k: "guess", name: "Master games", what: "paste a game, guess every move", prog: () => [stats.guess[0], 20, stats.guess[1] ? `${stats.guess[0]} of ${stats.guess[1]} guessed` : "needs a PGN"] },
-  { k: "play", name: "Play & review", what: "play the engine, then review every move", prog: () => [stats.best, 40, stats.played ? `${stats.best} best moves of ${stats.played}` : "no games yet"] }
+  { k: "lessons", cell: 1, name: "Ideas", what: "ten ideas every player uses, each a position to solve", prog: () => [stats.lessons.size, 10, `${stats.lessons.size} of 10 learned`] },
+  { k: "openings", cell: 0, name: "Openings", what: "drill 30 book lines until they're automatic", prog: () => [stats.openings.size, 30, `${stats.openings.size} of 30 lines`] },
+  { k: "puzzles", cell: 2, name: "Tactics", what: "your own mistakes, back as puzzles", prog: () => [stats.puzzles, 10, stats.puzzleTries ? `${stats.puzzles} solved of ${stats.puzzleTries}` : "needs a game"] },
+  { k: "endgame", cell: 5, name: "Endgames", what: "six endings every player must win or hold", prog: () => [stats.endgames.size, 6, `${stats.endgames.size} of 6 mastered`] },
+  { k: "vision", cell: 4, name: "Board vision", what: "name a square, find it, 30 seconds", prog: () => [stats.vision, 25, stats.vision ? `best ${stats.vision} squares` : "not tried yet"] },
+  { k: "blind", cell: 3, name: "Calculation", what: "play with the pieces hidden", prog: () => [stats.blind, 40, `${stats.blind} blind moves`] },
+  { k: "judge", cell: 8, name: "Evaluation", what: "call who's better before the engine does", prog: () => [stats.judge[0], 15, stats.judge[1] ? `${stats.judge[0]} of ${stats.judge[1]} right` : "not tried yet"] },
+  { k: "guess", cell: 10, name: "Master games", what: "paste a game, guess every move", prog: () => [stats.guess[0], 20, stats.guess[1] ? `${stats.guess[0]} of ${stats.guess[1]} guessed` : "needs a PGN"] },
+  { k: "play", cell: 11, name: "Play & review", what: "play the engine, then review every move", prog: () => [stats.best, 40, stats.played ? `${stats.best} best moves of ${stats.played}` : "no games yet"] }
 ];
 const nextSkill = () => SKILLS.map((sk) => {
   const [a, b] = sk.prog();
@@ -916,8 +915,9 @@ function hideRest() {
   used.clear();
 }
 const at = (x, y, w, h) => `position:absolute; left:${Math.round(x)}px; top:${Math.round(y)}px; width:${Math.round(w)}px; height:${Math.round(h)}px;`;
-function button(key, x, y, w, h, label, on = false, size = 13) {
-  const b = box(key, `${at(x, y, w, h)} display:flex; align-items:center; justify-content:center; font:600 ${size}px serif; color:${on ? PAPER : INK}; background:${on ? INK : "transparent"}; border:1px solid ${INK}; border-radius:2px; white-space:nowrap; overflow:hidden; transition:background .12s; &:hover { background:${on ? INK : "rgba(211,154,20,.18)"} } &:active { background:${TURMERIC}; color:${INK} }`, label, { press: true });
+function button(key, x, y, w, h, label, on = false, size = 13, solid = false) {
+  const look = solid ? `color:${PAPER}; background:${INK}; border:1px solid ${INK}; &:hover { background:#3a2d60 } &:active { background:${PENCIL}; border-color:${PENCIL} }` : `color:${on ? INK : BROWN}; font-weight:${on ? 700 : 400}; border-bottom:${on ? 2 : 1}px solid ${on ? PENCIL : "rgba(110,90,60,.3)"}; &:hover { color:${INK}; border-bottom-color:${TURMERIC} } &:active { color:${PENCIL} }`;
+  const b = box(key, `${at(x, y, w, h)} display:flex; align-items:center; justify-content:${solid ? "center" : "flex-start"}; font:400 ${size + 1}px serif; ${look} white-space:nowrap; overflow:hidden;`, label, { press: true });
   return b.press.pressed;
 }
 let L = null;
@@ -933,22 +933,23 @@ const squareXY = (s) => {
   const f = s & 7, r = s >> 4, c = flipped ? 7 - f : f, row = flipped ? r : 7 - r;
   return [L.bx + c * L.sq, L.by + row * L.sq];
 };
+const GUT = 16;
 function layout() {
   const cw = canvas.width, ch = canvas.height, sa = canvas.safeArea || [0, 0, cw, ch];
   const rail = canvas.width < 600 ? 56 : 64;
-  const x0 = sa[0], y0 = sa[1], W = sa[2] - rail, H = sa[3], pad = Math.max(10, Math.min(18, W * 0.02)), bar = 14;
+  const x0 = sa[0], y0 = sa[1], W = sa[2] - rail, H = sa[3], pad = Math.max(10, Math.min(18, W * 0.02)), bar = 10;
   const wide = W > H * 1.15;
   if (wide) {
-    const sq = Math.floor(Math.min(H - 2 * pad, (W - pad * 3 - bar - 8) * 0.6) / 8);
-    const bx = x0 + pad + bar + 8, by = y0 + Math.max(pad, (H - sq * 8) / 2);
+    const sq = Math.floor(Math.min(H - 2 * pad - GUT, (W - pad * 3 - bar - 8 - GUT) * 0.6) / 8);
+    const bx = x0 + pad + bar + 8 + GUT, by = y0 + Math.max(pad, (H - sq * 8 - GUT) / 2);
     const px = bx + sq * 8 + 22;
     return { wide, sq, bx, by, bar, barX: x0 + pad, px, py: y0 + pad, pw: x0 + W - pad - px, ph: H - 2 * pad, title: null };
   }
   const title = { x: x0 + pad, y: y0 + 8, w: W - 2 * pad };
-  const sq = Math.floor(Math.min(W - 2 * pad - bar - 8, H * 0.52) / 8);
-  const bx = x0 + pad + bar + 8 + Math.max(0, (W - 2 * pad - bar - 8 - sq * 8) / 2), by = y0 + 40;
-  const py = by + sq * 8 + 12;
-  return { wide, sq, bx, by, bar, barX: bx - bar - 8, px: x0 + pad, py, pw: W - 2 * pad, ph: y0 + H - pad - py, title };
+  const sq = Math.floor(Math.min(W - 2 * pad - bar - 8 - GUT, H * 0.5) / 8);
+  const bx = x0 + pad + bar + 8 + GUT + Math.max(0, (W - 2 * pad - bar - 8 - GUT - sq * 8) / 2), by = y0 + 40;
+  const py = by + sq * 8 + GUT + 6;
+  return { wide, sq, bx, by, bar, barX: bx - bar - 8 - GUT, px: x0 + pad, py, pw: W - 2 * pad, ph: y0 + H - pad - py, title };
 }
 let pasteHooked = false, keysHooked = false;
 on("frame", () => {
@@ -1017,10 +1018,10 @@ function frame() {
   threatWork();
   L = layout();
   const { sq, bx, by } = L, end = pos.outcome();
-  box("paper", `position:absolute; left:0; top:0; width:100%; height:100%; background-color:${PAPER}; background-image:repeating-linear-gradient(180deg, transparent 0px, transparent 25px, ${RULE} 25px, ${RULE} 26px);`);
+  box("paper", `position:absolute; left:0; top:0; width:100%; height:100%; background-color:${PAPER}; background-image:repeating-linear-gradient(180deg, transparent 0px, transparent 25px, ${RULE} 25px, ${RULE} 26px), url("cdn/texture-cream-cotton-writing-paper-with-faint-fibers.png"); background-size:auto, 512px 512px;`);
   box("margin", `${at(L.px - 10, 0, 2, canvas.height)} background:rgba(194,65,45,.35);` + (L.wide ? "" : "display:none;"));
   const down = !!pointer.down, s = squareAt(pointer.x, pointer.y);
-  if (!promo && cursor === line.length || !promo) {
+  if (!promo) {
     if (down && !wasDown && mode === "setup" && setup) {
       if (s >= 0) {
         setup.b[s] = setup.b[s] === setup.brush ? 0 : setup.brush;
@@ -1079,9 +1080,11 @@ function frame() {
     ws = /white wins/.test(end) ? MATE : /black wins/.test(end) ? -MATE : 0;
   const share = Math.abs(ws) > MATE - 300 ? ws > 0 ? 1 : 0 : 1 / (1 + Math.exp(-ws / 260));
   const H8 = sq * 8, whiteH = H8 * share;
-  box("bar", `${at(L.barX, by, L.bar, H8)} background:#2b2236; border:1px solid ${INK}; border-radius:2px;`);
-  box("barWhite", `${at(L.barX, flipped ? by : by + H8 - whiteH, L.bar, whiteH)} background:#fbf6e9; border:1px solid ${INK}; border-radius:2px; transition: height .5s, top .5s;`);
-  box("barMid", `${at(L.barX - 3, by + H8 / 2 - 1, L.bar + 6, 2)} background:${TURMERIC};`);
+  box("bar", `${at(L.barX, by, L.bar, H8)} background:#3d3159; border:1px solid ${INK};`);
+  box("barWhite", `${at(L.barX, flipped ? by : by + H8 - whiteH, L.bar, whiteH)} background:#faf4e4; transition: height .5s, top .5s;`);
+  for (let k = 1;k < 8; k++)
+    box("barTick" + k, `${at(L.barX - (k === 4 ? 5 : 3), by + H8 * k / 8, k === 4 ? 5 : 3, 1)} background:${INK}; opacity:${k === 4 ? 1 : 0.5};`);
+  box("barMid", `${at(L.barX, by + H8 / 2, L.bar, 1)} background:${TURMERIC};`);
   const last = cursor > 0 ? line[cursor - 1].m : 0, legalTo = selected >= 0 ? targets(selected) : [];
   const checked = pos.inCheck() ? pos.king[pos.side] : -1;
   if (hangKey !== pos.fen()) {
@@ -1093,25 +1096,24 @@ function frame() {
       const sqi = r * 16 + f, [x, y] = squareXY(sqi), dark = (r + f) % 2 === 0;
       let bg = dark ? DARK : LIGHT, extra = "";
       if (last && (sqi === mFrom(last) || sqi === mTo(last)))
-        bg = dark ? "#c7a14a" : "#ecd087";
+        extra += `box-shadow: inset 0 0 0 ${sq}px rgba(211,154,20,${dark ? 0.42 : 0.34});`;
       if (sqi === selected)
-        bg = dark ? "#b98a2a" : "#e7bf5a";
+        extra += `box-shadow: inset 0 0 0 ${sq}px rgba(211,154,20,.6);`;
       if (sqi === checked)
         extra += `background-image:radial-gradient(circle, rgba(194,65,45,.95) 0%, rgba(194,65,45,.55) 45%, rgba(194,65,45,0) 72%);`;
       if (legalTo.includes(sqi))
-        extra += pos.b[sqi] || pos.ep === sqi && (pos.b[selected] & 7) === 1 ? `box-shadow: inset 0 0 0 ${Math.max(3, sq * 0.08)}px rgba(75,59,120,.55);` : `background-image:radial-gradient(circle, rgba(75,59,120,.55) 0%, rgba(75,59,120,.55) 16%, rgba(75,59,120,0) 18%);`;
+        extra += pos.b[sqi] || pos.ep === sqi && (pos.b[selected] & 7) === 1 ? `box-shadow: inset 0 0 0 ${Math.max(2, sq * 0.05)}px rgba(43,34,54,.6);` : `background-image:radial-gradient(circle, rgba(43,34,54,.5) 0%, rgba(43,34,54,.5) 12%, rgba(43,34,54,0) 13.5%);`;
       if (mode === "analyze" && hang.includes(sqi))
-        extra += `box-shadow: inset 0 0 0 ${Math.max(2, sq * 0.05)}px rgba(194,65,45,.75);`;
+        extra += `box-shadow: inset 0 0 0 ${Math.max(2, sq * 0.04)}px rgba(194,65,45,.8);`;
       box("sq" + sqi, `${at(x, y, sq, sq)} background-color:${bg}; ${extra} pointer-events:none;`);
       const p = mode === "setup" && setup ? setup.b[sqi] : pos.b[sqi], hidden = dragging && sqi === dragFrom && down;
       pieceBoxes("p" + sqi, mode === "blind" && !peek || mode === "vision" ? 0 : p, x, y, sq, hidden ? 0.25 : 1);
     }
-  const coord = `font:600 ${Math.max(9, sq * 0.2)}px serif; pointer-events:none;`;
+  const coord = `font:italic ${Math.max(10, Math.min(14, sq * 0.18))}px serif; color:${BROWN}; display:flex; align-items:center; justify-content:center; pointer-events:none;`;
   for (let i = 0;i < 8 && mode !== "vision"; i++) {
-    const f = flipped ? 7 - i : i, rr = flipped ? i : 7 - i, bottom = flipped ? 7 : 0, left = flipped ? 7 : 0;
-    const on = (r, ff) => (r + ff) % 2 === 0 ? LIGHT : "#6d5a8c";
-    box("file" + i, `${at(bx + i * sq + sq - sq * 0.24, by + H8 - sq * 0.26, sq * 0.22, sq * 0.26)} ${coord} text-align:right; color:${on(bottom, f)};`, "abcdefgh"[f]);
-    box("rank" + i, `${at(bx + 3, by + i * sq + 2, sq * 0.3, sq * 0.26)} ${coord} color:${on(rr, left)};`, String(rr + 1));
+    const f = flipped ? 7 - i : i, rr = flipped ? i : 7 - i;
+    box("file" + i, `${at(bx + i * sq, by + H8 + 5, sq, GUT - 2)} ${coord}`, "abcdefgh"[f]);
+    box("rank" + i, `${at(bx - GUT - 5, by + i * sq, GUT, sq)} ${coord}`, String(rr + 1));
   }
   if (mode === "vision" && vision) {
     if (vision.running && clock() > vision.ends) {
@@ -1125,8 +1127,8 @@ function frame() {
     box("visionTarget", `${at(bx, by + H8 / 2 - sq, H8, sq * 2)} display:flex; align-items:center; justify-content:center; font:700 ${sq * 1.5}px serif; color:rgba(194,65,45,.85); text-shadow:0 2px 0 ${PAPER}; pointer-events:none;`, vision.running ? sqName(vision.target) : `${vision.hits}`);
     box("visionClock", `${at(bx, by + H8 / 2 + sq, H8, sq * 0.6)} display:flex; justify-content:center; font:700 ${sq * 0.35}px serif; color:${INK}; pointer-events:none;`, vision.running ? `${left}s · ${vision.hits} found` : `best ${vision.best}. press again in the row`);
   }
-  box("frame", `${at(bx - 4, by - 4, H8 + 8, H8 + 8)} border:3px solid ${INK}; border-radius:1px; box-shadow:0 0 0 3px ${PAPER}, 0 0 0 4px ${INK}; pointer-events:none;`);
-  const pencil = !hints || hintPly === cursor;
+  box("frame", `${at(bx - 4, by - 4, H8 + 8, H8 + 8)} border:2px solid ${INK}; box-shadow:0 0 0 3px ${PAPER}, 0 0 0 4px ${INK}; pointer-events:none;`);
+  const pencil = mode !== "learn" && (!hints || hintPly === cursor);
   if (e && !end && pencil)
     e.lines.slice(0, multi).forEach((l, i) => arrow("arrow" + i, mFrom(l.move), mTo(l.move), i === 0 ? "rgba(194,65,45,.82)" : "rgba(75,59,120,.42)", i === 0 ? 0.17 : 0.09));
   marks.forEach(([a, b], i) => {
@@ -1145,7 +1147,7 @@ function frame() {
     box("promoShade", `${at(bx, by, H8, H8)} background:rgba(243,234,211,.55);`);
     [5, 2, 4, 3].forEach((t, i) => {
       const yy = y + i * sq * step;
-      const pb = box("promo" + i, `${at(x, yy, sq, sq)} background:${PAPER}; border:2px solid ${INK}; border-radius:50%; box-shadow:0 2px 6px rgba(0,0,0,.25);`, "", { press: true });
+      const pb = box("promo" + i, `${at(x, yy, sq, sq)} background:${PAPER}; border:2px solid ${INK};`, "", { press: true });
       pieceBoxes("promoP" + i, t | pos.side << 3, x, yy, sq, 1);
       if (pb.press.pressed) {
         const m = promo.moves.find((mm) => mPromo(mm) === t);
@@ -1179,31 +1181,29 @@ function tryMove(from, to) {
 function pieceBoxes(key, p, x, y, sq, alpha = 1, grow = 1) {
   if (!p)
     return;
-  const t = p & 7, white = !(p & 8), size = sq * 0.84 * grow, w = sq * grow;
-  const base = `${at(x - (w - sq) / 2, y - (w - sq) / 2, w, w)} font-family:"${PIECE_FONT}"; font-size:${size}px; line-height:${w}px; text-align:center; pointer-events:none; opacity:${alpha};`;
-  box(key + "f", `${base} color:${white ? "#fffaf0" : "#2b2236"}; text-shadow:0 ${Math.max(1, sq * 0.03)}px 0 rgba(43,34,54,.35);`, FILLED[t]);
-  if (white)
-    box(key + "o", `${base} color:#2b2236;`, OUTLINE[t]);
+  const t = p & 7, white = !(p & 8), w = sq * grow;
+  const cell = (white ? 0 : 6) + t - 1;
+  box(key + "f", `${at(x - (w - sq) / 2, y - (w - sq) / 2, w, w)} background-image:url("${PIECES}"); background-size:1200% 100%; background-position:${cell / 11 * 100}% 0%; pointer-events:none; opacity:${alpha};`, "");
 }
 function arrow(key, from, to, color, thick) {
   const [x0, y0] = squareXY(from), [x1, y1] = squareXY(to), h = L.sq / 2;
   const ax = x0 + h, ay = y0 + h, cx = x1 + h, cy = y1 + h, dx = cx - ax, dy = cy - ay, len = Math.hypot(dx, dy), deg = Math.atan2(dy, dx) * 57.29578;
-  const w = L.sq * thick, head = L.sq * 0.46, shaft = Math.max(0, len - head * 0.85);
-  box(key + "s", `${at(ax, ay - w / 2, shaft, w)} background:${color}; border-radius:${w / 2}px; transform-origin:0px 50%; transform:rotate(${deg}deg); pointer-events:none;`);
+  const w = L.sq * thick * 0.8, head = L.sq * 0.42, shaft = Math.max(0, len - head * 0.9);
+  box(key + "s", `${at(ax, ay - w / 2, shaft + 1, w)} background:${color}; clip-path:polygon(0% 35%, 100% 0%, 100% 100%, 0% 65%); transform-origin:0px 50%; transform:rotate(${deg}deg); pointer-events:none;`);
   const hx = cx - Math.cos(deg / 57.29578) * head / 2, hy = cy - Math.sin(deg / 57.29578) * head / 2;
-  box(key + "h", `${at(hx - head / 2, hy - head / 2, head, head)} background:${color}; clip-path:polygon(0% 0%, 100% 50%, 0% 100%); transform:rotate(${deg}deg); pointer-events:none;`);
+  box(key + "h", `${at(hx - head / 2, hy - head / 2, head, head)} background:${color}; clip-path:polygon(0% 8%, 100% 50%, 0% 92%, 18% 50%); transform:rotate(${deg}deg); pointer-events:none;`);
 }
 function panel(e, end) {
   const { px, pw, wide } = L;
   let y = L.py;
   const small = !wide, gap = small ? 6 : 9;
   if (L.title) {
-    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:700 18px serif; letter-spacing:3px; color:${INK};`, "CHESS SCORECARD");
-    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:600 11px serif; letter-spacing:2px; text-transform:uppercase;${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right;`, "chess learning assistant");
+    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:italic 700 20px serif; color:${INK};`, "Learn Chess");
+    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:italic 12px serif;${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right; padding-top:4px;`, "a notebook for getting better");
   } else {
-    box("title", `${at(px, y, pw, 28)} font:700 22px serif; letter-spacing:4px; color:${INK};`, "CHESS SCORECARD");
-    box("sub", `${at(px, y + 6, pw, 20)} font:italic 13px serif; color:${BROWN}; text-align:right;`, "chess learning assistant");
-    box("titleRule", `${at(px, y + 31, pw, 2)} background:${INK};`);
+    box("title", `${at(px, y - 2, pw, 32)} font:italic 700 27px serif; color:${INK};`, "Learn Chess");
+    box("sub", `${at(px, y + 9, pw, 20)} font:italic 13px serif; color:${BROWN}; text-align:right;`, "a notebook for getting better");
+    box("titleRule", `${at(px, y + 33, pw, 1)} background:${INK};`);
     y += 40;
   }
   const bl = bottomLine(e, end), blh = small ? 40 : 48;
@@ -1225,7 +1225,7 @@ function panel(e, end) {
   if (mode === "play")
     row.push(["tc", CLOCKS[clockAt] ? `clock: ${CLOCKS[clockAt][0] / 60}+${CLOCKS[clockAt][1]}` : "clock: none"]);
   if (mode === "play" && clocks)
-    row.push(["clk", `♔ ${mmss(clocks.t[0])}   ♚ ${mmss(clocks.t[1])}`, false, true]);
+    row.push(["clk", `white ${mmss(clocks.t[0])} · black ${mmss(clocks.t[1])}`, false, true]);
   if (mode === "play")
     row.push(["side", `you: ${engineSide === 1 ? "white" : "black"}`]);
   if (mode === "endgame")
@@ -1243,7 +1243,7 @@ function panel(e, end) {
     row.push(["side2", setup.side ? "black to move" : "white to move"]);
     row.push(["sclear", "clear"]);
     row.push(["sstart", "start position"]);
-    row.push(["sgo", "analyze this", true]);
+    row.push(["sgo", "analyze this", false, false, true]);
   }
   if (mode === "analyze") {
     const br = branches.filter((b) => b.ply <= cursor);
@@ -1274,7 +1274,7 @@ function panel(e, end) {
   }
   if (row.length) {
     let rx = px;
-    for (const [k, label, on, flat] of row) {
+    for (const [k, label, on, flat, solid] of row) {
       const w = Math.max(40, label.length * (small ? 6 : 6.8) + 14);
       if (rx + w > px + pw) {
         rx = px;
@@ -1285,7 +1285,7 @@ function panel(e, end) {
         rx += w + 6;
         continue;
       }
-      if (button("m_" + k, rx, y, w, mh, label, on, small ? 11 : 12)) {
+      if (button("m_" + k, rx, y, w, mh, label, on, small ? 11 : 12, solid)) {
         play(SFX_TICK, 0.5);
         if (k === "strength") {
           strength = strength % 5 + 1;
@@ -1366,7 +1366,7 @@ function panel(e, end) {
     const cs = Math.min(38, (pw - 12) / 12), types = [1, 2, 3, 4, 5, 6];
     [0, 1].forEach((c) => types.forEach((t, i) => {
       const v = t | c << 3, cx = px + (c * 6 + i) * (cs + 1), on = setup.brush === v;
-      const b = box("pal" + v, `${at(cx, y, cs, cs)} background:${on ? TURMERIC : "rgba(255,255,255,.5)"}; border:1.5px solid ${INK}; border-radius:6px;`, "", { press: true });
+      const b = box("pal" + v, `${at(cx, y, cs, cs)} background:${on ? "#ecd087" : "transparent"}; border:1px solid ${on ? INK : RULE};`, "", { press: true });
       pieceBoxes("palP" + v, v, cx, y, cs, 1);
       if (b.press.pressed) {
         setup.brush = v;
@@ -1401,11 +1401,11 @@ function panel(e, end) {
   box("evalSub", `${at(px + bigW + 18, y + (small ? 25 : 36), pw - bigW - 28, 18)} font:12px serif; color:${BROWN}; white-space:nowrap; overflow:hidden;`, sub);
   const veiled = hints && hintPly !== cursor;
   if (top && !end && veiled) {
-    if (button("showHint", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "show hint")) {
+    if (button("showHint", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "show hint", false, 13, true)) {
       hintPly = cursor;
       play(SFX_TICK, 0.5);
     }
-  } else if (top && !end && button("playBest", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "play best"))
+  } else if (top && !end && button("playBest", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "play best", false, 13, true))
     playMove(top.move);
   y += ch + gap;
   const lh = small ? 20 : 24;
@@ -1418,8 +1418,8 @@ function panel(e, end) {
       }
       continue;
     }
-    const st = `${at(px, y, pw, lh)} display:flex; align-items:center; gap:8px; padding:0 8px; font:${small ? 12 : 14}px monospace; color:${i ? INK : PENCIL}; white-space:nowrap; overflow:hidden; border-bottom:1px solid ${RULE}; &:hover { background:rgba(211,154,20,.18) }`;
-    const b = box("line" + i, st, `${scoreText(whiteScore(cursor, l.score)).padStart(6, " ")}  ${numbered(l.pv, cursor)}`, { press: true });
+    const st = `${at(px, y, pw, lh)} display:flex; align-items:center; gap:8px; padding:0 8px; font:${small ? 13 : 15}px serif; color:${i ? INK : PENCIL}; white-space:nowrap; overflow:hidden; border-bottom:1px solid ${RULE}; &:hover { background:rgba(211,154,20,.14) }`;
+    const b = box("line" + i, st, `${scoreText(whiteScore(cursor, l.score))} ${numbered(l.pv, cursor)}`, { press: true });
     if (b.press.pressed)
       playMove(l.move);
     y += lh;
@@ -1448,14 +1448,14 @@ function panel(e, end) {
   const slip = cursor > 0 && !retry && [GRADES.inaccuracy, GRADES.mistake, GRADES.blunder].includes(grade(cursor - 1).g);
   const bw = retry ? 118 : slip ? 92 : 0;
   box("coach", `${at(px, y, pw - bw - (bw ? 6 : 0), small ? 32 : 36)} font:${small ? 12 : 13}px serif; line-height:${small ? 15 : 17}px; color:${BROWN}; overflow:hidden;`, why);
-  if (slip && button("b_retry", px + pw - bw, y + 2, bw, small ? 24 : 26, "retry ↺", false, 12)) {
+  if (slip && button("b_retry", px + pw - bw, y + 2, bw, small ? 24 : 26, "retry it", false, 12)) {
     retry = { ply: cursor - 1, line: line.slice(), evals: evals.slice(), cursor, tries: 0, hints, hintPly };
     goto(cursor - 1);
     hints = true;
     hintPly = -1;
     say("puzzle: find a better move", 3);
   }
-  if (retry && button("b_back", px + pw - bw, y + 2, bw, small ? 24 : 26, "back to game", true, 12)) {
+  if (retry && button("b_back", px + pw - bw, y + 2, bw, small ? 24 : 26, "back to game", false, 12, true)) {
     if (mode === "puzzles")
       mode = "analyze";
     line = retry.line;
@@ -1499,7 +1499,6 @@ function panel(e, end) {
       else if (k === "flip")
         flipped = !flipped;
       else if (k === "new") {
-        retry = null;
         branches = [];
         if (mode === "endgame") {
           startDrill(drill);
@@ -1507,14 +1506,9 @@ function panel(e, end) {
         }
         if (mode === "guess")
           setMode("analyze");
-        startFen = START;
-        line = [];
-        cursor = 0;
-        pos = new Position(START);
-        evals = [];
-        selected = -1;
-        engineSide = mode === "play" ? 1 : -1;
+        reset();
         if (mode === "play") {
+          engineSide = 1;
           flipped = false;
           engineSince = clock();
           startClocks();
@@ -1542,10 +1536,10 @@ function panel(e, end) {
     bxp += w + 6;
   }
   y += bh + gap;
-  const input = box("input", `${at(px, y, pw - 70, bh)} font:13px monospace; color:${INK}; background:rgba(255,255,255,.6); border:1.5px solid ${INK}; border-radius:4px; padding:0 8px; display:flex; align-items:center; white-space:nowrap; overflow:hidden;`, "", { input: true });
+  const input = box("input", `${at(px, y, pw - 70, bh)} font:14px serif; color:${INK}; background:transparent; border:none; border-bottom:1.5px solid ${INK}; padding:0 2px; display:flex; align-items:center; white-space:nowrap; overflow:hidden;`, "", { input: true });
   const empty = !(input.text && input.text.length) && !input.textInput?.focused;
-  box("inputHint", `${at(px + 9, y, pw - 90, bh)} font:italic 13px serif; color:${INK_SOFT}; display:flex; align-items:center; pointer-events:none;` + (empty ? "" : "display:none;"), "type a move (Nf3) or paste a FEN / PGN");
-  if (button("b_load", px + pw - 62, y, 62, bh, "go")) {
+  box("inputHint", `${at(px + 3, y, pw - 90, bh)} font:italic 14px serif; color:${INK_SOFT}; display:flex; align-items:center; pointer-events:none;` + (empty ? "" : "display:none;"), "type a move (Nf3) or paste a FEN / PGN");
+  if (button("b_load", px + pw - 62, y, 62, bh, "go", false, 13, true)) {
     if (enter(input.text))
       input.text = "";
   }
@@ -1567,19 +1561,19 @@ function whiteAt(ply) {
 }
 function review(px, y, pw, small, gap) {
   const gh = small ? 34 : 48, n = line.length + 1, cw = pw / n, mid = gh / 2;
-  box("graph", `${at(px, y, pw, gh)} background:#2b2236; border:1px solid ${INK}; border-radius:2px;`);
+  box("graph", `${at(px, y, pw, gh)} background:rgba(75,59,120,.28); border-top:1px solid ${INK}; border-bottom:1px solid ${INK};`);
   for (let i = 0;i < n; i++) {
     const s = whiteAt(i), share = s === null ? 0.5 : Math.abs(s) > MATE - 300 ? s > 0 ? 1 : 0 : winPct(capped(s)) / 100;
     const wh = Math.max(1, gh * share), here = i === cursor;
     const g = i > 0 ? grade(i - 1).g : null, mark = g === GRADES.blunder ? PENCIL : g === GRADES.mistake ? "#e07b39" : null;
     const b = box("gc" + i, `${at(px + i * cw, y, Math.max(1, cw + 0.5), gh)} display:flex; flex-direction:column; justify-content:flex-end; &:hover { background:rgba(211,154,20,.35) }`, "", { press: true });
-    box("gw" + i, `${at(px + i * cw, y + gh - wh, Math.max(1, cw + 0.5), wh)} background:${here ? "#ecd087" : s === null ? "rgba(251,246,232,.35)" : "#fbf6e8"}; pointer-events:none;`);
+    box("gw" + i, `${at(px + i * cw, y + gh - wh, Math.max(1, cw + 0.5), wh)} background:${here ? "#ecd087" : s === null ? "rgba(243,234,211,.5)" : PAPER}; pointer-events:none;`);
     if (mark)
       box("gm" + i, `${at(px + i * cw + cw / 2 - 3, y + gh - wh - 3, 6, 6)} background:${mark}; border-radius:50%; pointer-events:none;`);
     if (b.press.pressed)
       goto(i);
   }
-  box("graphMid", `${at(px, y + mid, pw, 1)} background:${TURMERIC}; opacity:.8; pointer-events:none;`);
+  box("graphMid", `${at(px, y + mid, pw, 1)} background:${INK}; opacity:.35; pointer-events:none;`);
   box("graphCur", `${at(px + cursor * cw + cw / 2 - 1, y, 2, gh)} background:${PENCIL}; pointer-events:none;`);
   y += gh + 4;
   const side0 = new Position(startFen).side, acc = [[], []], slips = [[0, 0, 0], [0, 0, 0]];
@@ -1615,8 +1609,9 @@ function review(px, y, pw, small, gap) {
     return `${pct}%${bits.length ? " " + bits.join(" ") : ""}`;
   };
   const rh = small ? 22 : 24, nb = 98;
-  box("accW", `${at(px, y, (pw - nb - 8) / 2, rh)} display:flex; align-items:center; gap:6px; font:700 ${small ? 12 : 13}px serif; color:${INK}; white-space:nowrap; overflow:hidden;`, `♔ ${said(0)}`);
-  box("accB", `${at(px + (pw - nb - 8) / 2, y, (pw - nb - 8) / 2, rh)} display:flex; align-items:center; gap:6px; font:700 ${small ? 12 : 13}px serif; color:${INK}; white-space:nowrap; overflow:hidden;`, `♚ ${said(1)}${pending ? `  · ${pending} to grade` : ""}`);
+  const aw = (pw - nb - 8) / 2, accSt = `display:flex; align-items:center; font:italic 700 ${small ? 12 : 13}px serif; color:${INK}; white-space:nowrap; overflow:hidden;`;
+  box("accW", `${at(px, y, aw, rh)} ${accSt}`, `white ${said(0)}`);
+  box("accB", `${at(px + aw, y, aw, rh)} ${accSt}`, `black ${said(1)}${pending ? `  · ${pending} to grade` : ""}`);
   if (button("b_slip", px + pw - nb, y, nb, rh - 2, "next slip", false, 12)) {
     let to = -1;
     for (let k = 1;k <= line.length; k++) {
@@ -1638,13 +1633,15 @@ function learnHome(x, y, w, h, small) {
   SKILLS.forEach((sk, i) => {
     const ry = y + i * rh, [a, b, label] = sk.prog(), isNext = sk === nx, done = a >= b;
     const row = box("sk" + i, `${at(x, ry, w, rh)} border-bottom:1px solid ${RULE}; &:hover { background:rgba(211,154,20,.12) }`, "", { press: true });
-    box("skI" + i, `${at(x, ry, 28, rh)} display:flex; align-items:center; font:400 ${small ? 13 : 15}px serif; color:${INK_SOFT}; pointer-events:none;`, String(i + 1));
-    const nameW = wide ? Math.min(150, w * 0.32) : w - 150;
-    box("skN" + i, `${at(x + 28, ry, nameW, rh)} display:flex; align-items:center; font:700 ${small ? 14 : 17}px serif; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, sk.name);
-    box("skW" + i, wide ? `${at(x + 28 + nameW, ry, w - 28 - nameW - 120, rh)} display:flex; align-items:center; font:italic ${small ? 12 : 13}px serif; line-height:1.25; color:${BROWN}; overflow:hidden; padding-right:8px; pointer-events:none;` : "display:none;", sk.what);
-    box("skL" + i, `${at(x + w - 118, ry, 118, rh)} display:flex; align-items:center; justify-content:flex-end; font:${small ? 12 : 13}px serif; color:${done ? "#2e7d48" : INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, done ? `${label} ✓` : label);
+    box("skI" + i, `${at(x, ry, 18, rh)} display:flex; align-items:center; font:400 ${small ? 12 : 14}px serif; color:${INK_SOFT}; pointer-events:none;`, String(i + 1));
+    const ic = Math.min(rh - 4, wide ? 40 : 22);
+    box("skP" + i, `${at(x + 18, ry + (rh - ic) / 2, ic, ic)} background-image:url("${PIECES}"); background-size:1200% 100%; background-position:${sk.cell / 11 * 100}% 0%; pointer-events:none;`, "");
+    const nameW = wide ? Math.min(150, w * 0.3) : w - 150 - ic;
+    box("skN" + i, `${at(x + 24 + ic, ry, nameW, rh)} display:flex; align-items:center; font:700 ${small ? 14 : 17}px serif; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, sk.name);
+    box("skW" + i, wide ? `${at(x + 24 + ic + nameW, ry, w - 24 - ic - nameW - 120, rh)} display:flex; align-items:center; font:italic ${small ? 12 : 13}px serif; line-height:1.25; color:${BROWN}; overflow:hidden; padding-right:8px; pointer-events:none;` : "display:none;", sk.what);
+    box("skL" + i, `${at(x + w - 118, ry, 118, rh)} display:flex; align-items:center; justify-content:flex-end; font:${small ? 12 : 13}px serif; color:${done ? "#2e7d48" : INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, done ? `${label}, done` : label);
     if (isNext)
-      box("skX" + i, `${at(x + 26, ry + rh / 2 - (wide ? 13 : 11), Math.min(nameW, sk.name.length * (small ? 8.4 : 10) + 16), wide ? 26 : 22)} border:1.5px solid ${PENCIL}; border-radius:50% 46% 52% 44%; transform:rotate(-2deg); pointer-events:none;`);
+      box("skX" + i, `${at(x + 22 + ic, ry + rh / 2 - (wide ? 13 : 11), Math.min(nameW, sk.name.length * (small ? 8.4 : 10) + 16), wide ? 26 : 22)} border:1.5px solid ${PENCIL}; border-radius:50% 46% 52% 44%; transform:rotate(-2deg); pointer-events:none;`);
     if (row.press.pressed) {
       play(SFX_TICK, 0.5);
       setMode(sk.k);
@@ -1681,13 +1678,14 @@ function scoresheet(x, y, w, h, small) {
   const curRow = Math.floor((Math.max(cursor - 1, 0) + off) / 2);
   let first = Math.max(0, Math.min(rows - fit, curRow - fit + 2));
   const nW = 44, cW = (w - nW) / 2;
-  box("sheetHead", `${at(x, y, w, head)} background:${INK}; border-radius:0;`);
-  box("sheetN", `${at(x, y + 3, nW, head)} font:700 11px serif; letter-spacing:2px; color:${PAPER}; text-align:center;`, "NO");
-  box("sheetW", `${at(x + nW, y + 3, cW, head)} font:700 11px serif; letter-spacing:2px; color:${PAPER}; text-align:center;`, "WHITE");
-  box("sheetB", `${at(x + nW + cW, y + 3, cW, head)} font:700 11px serif; letter-spacing:2px; color:${PAPER}; text-align:center;`, "BLACK");
+  const hd = `font:italic 13px serif; color:${BROWN}; text-align:center; pointer-events:none;`;
+  box("sheetHead", `${at(x, y, w, head)} border-bottom:3px double ${INK};`);
+  box("sheetN", `${at(x, y + 2, nW, head)} ${hd}`, "no.");
+  box("sheetW", `${at(x + nW, y + 2, cW, head)} ${hd}`, "white");
+  box("sheetB", `${at(x + nW + cW, y + 2, cW, head)} ${hd}`, "black");
   y += head;
   const shown = Math.min(fit, Math.max(rows, 1) - first);
-  box("sheetBody", `${at(x, y, w, Math.max(shown, 1) * rh)} border:1px solid ${INK}; border-top:none;`);
+  box("sheetBody", `${at(x, y, w, Math.max(shown, 1) * rh)} border-bottom:1px solid ${INK};`);
   for (let r = 0;r < shown; r++) {
     const row = first + r, yy = y + r * rh;
     box("n" + r, `${at(x, yy, nW, rh)} font:700 12px serif; color:${INK_SOFT}; display:flex; align-items:center; justify-content:center; border-right:1px solid ${RULE}; border-bottom:1px solid ${RULE};`, String(p0.full + row));
