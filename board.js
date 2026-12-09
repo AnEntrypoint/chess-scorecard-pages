@@ -47,9 +47,9 @@ let pieceSet = 1;
 const PIECE_SETS = [
   ["ink", PIECES],
   ["flat", "cdn/value.409f607c7dd9651c3dcc8443e6574e83f057ad5fec4ed265d2eba0b765857536.png"],
-  ["marble", "set-marble.png", "pieces_marble"],
-  ["wood", "set-wood.png", "pieces_wood"],
-  ["neon", "set-neon.png", "pieces_neon"]
+  ["marble", "cdn/value.33174f54c63354d41ace760e936410d4e70484e7a1d0a767967104d456c65d57.png", "pieces_marble"],
+  ["wood", "cdn/value.38ef6ee2c27364b24fe5023524884a1881fc07306ef8e24f070709c4cbf273e1.png", "pieces_wood"],
+  ["neon", "cdn/value.cc99aa005c65d49b0fa203446d43f4d84204242b0176eb2baf7cb61362f647e6.png", "pieces_neon"]
 ];
 const NAGS = ["", "!", "?", "!!", "??", "!?", "?!"];
 let muted = false, setup = null, more = false;
@@ -429,6 +429,8 @@ function reset(fen = START) {
 }
 const ended = () => pos.outcome() || (cursor === line.length ? playOver : "");
 function setMode(k) {
+  if (watch && k !== "play")
+    watch = null;
   if (k !== "lobby" && mySeek) {
     destroy(mySeek);
     mySeek = null;
@@ -587,6 +589,18 @@ function tickClock() {
     playOver = `${pos.side ? "black" : "white"} ran out of time: ${pos.side ? "white" : "black"} wins`;
     say(playOver, 8);
   }
+}
+const fanOf = (pl) => pl ? [...having("fan")].find((t) => t.player === pl) : null;
+const ratingOf = (pl) => fanOf(pl)?.fan?.rating || 1500;
+function rate(oppPl, score, oppAtStart) {
+  const f = fanOf(me);
+  if (!f)
+    return 0;
+  const r = f.fan.rating || 1500, o = oppAtStart || ratingOf(oppPl), k = (f.fan.games || 0) < 10 ? 40 : 24;
+  const d = Math.round(k * (score - 1 / (1 + Math.pow(10, (o - r) / 400))));
+  f.fan.rating = Math.max(100, r + d);
+  f.fan.games = (f.fan.games || 0) + 1;
+  return d;
 }
 function earn(k) {
   const bit = TROPHY_BITS[k];
@@ -1422,6 +1436,10 @@ function bottomLine(e, end) {
   }
   if (!top)
     return L2("reading the position…", "", BROWN);
+  if (watch) {
+    const a = watchSeat(0)?.who?.name || "white", b = watchSeat(1)?.who?.name || "black";
+    return L2(`${mover} to move`, `watching ${a} vs ${b}`);
+  }
   if (veiled())
     return L2(`${mover} to move`, "find it yourself, or press show hint.");
   const w = whiteScore(cursor, top.score);
@@ -1960,6 +1978,8 @@ function targets(from) {
   return pos.legal().filter((m) => mFrom(m) === from).map(mTo);
 }
 function tryMove(from, to) {
+  if (watch)
+    return;
   const moves = pos.legal().filter((m) => mFrom(m) === from && mTo(m) === to);
   if (!moves.length)
     return;
@@ -1991,6 +2011,13 @@ function arrow(key, from, to, color, thick) {
 }
 function modeControls(lastBranch) {
   const c = [];
+  if (mode === "play" && watch) {
+    c.push(["leaveWatch", "back to the lobby", () => {
+      watch = null;
+      setMode("lobby");
+    }, { solid: true }]);
+    return c;
+  }
   if (mode === "play" && online) {
     const S = online, mine = S.mine?.seat, opp = S.opp?.seat, over = !!ended();
     if (!S.opp && !over) {
@@ -2256,8 +2283,8 @@ function panel(e, end) {
   let y = L.py;
   const small = !wide, tight = wide && L.ph < 620, gap = small || tight ? 6 : 9;
   if (L.title) {
-    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:400 19px ${SANS}; letter-spacing:-.01em; color:${INK};`, "I-Chess");
-    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:italic 12px ${SANS_ITALIC};${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right; padding-top:4px;`, "");
+    phoneHeader(L.title);
+    ["sub", "titleRule"].forEach((k) => box(k, "display:none;"));
   } else {
     ["title", "sub", "titleRule"].forEach((k) => box(k, "display:none;"));
     header(L.head);
@@ -2709,9 +2736,26 @@ function header(hd) {
   const here = [...having("fan")].length;
   box("hdrOnline", `${at(x + w - 220, y, 220, h)} display:flex; align-items:center; justify-content:flex-end; gap:6px; font:400 13px ${SANS}; color:#777; pointer-events:none;`, `● ${here} online here`);
 }
+function phoneHeader(t) {
+  const { x, y, w } = t, h = 26;
+  box("hdrIcon", `${at(x, y, h, h)} background-image:url("${PIECE_SETS[pieceSet][1]}"); background-size:1200% 100%; background-position:${7 / 11 * 100}% 0%; pointer-events:none;`);
+  const logo = box("title", `${at(x + h + 4, y, 100, h)} display:flex; align-items:center; font:400 20px ${SANS}; letter-spacing:-.01em; color:#555;`, "I-Chess", { press: true });
+  if (logo.press.pressed && mode !== "lobby") {
+    play(SFX_TICK, 0.5);
+    setMode("lobby");
+  }
+  const here = [...having("fan")].length;
+  box("hdrOnline", `${at(x + w - 170, y, 100, h)} display:flex; align-items:center; justify-content:flex-end; font:400 12px ${SANS}; color:#777; pointer-events:none;`, `● ${here} online`);
+  const sb = box("hdrShop", `${at(x + w - 60, y, 60, h)} display:flex; align-items:center; justify-content:center; font:${shopOpen ? 600 : 500} 12px ${SANS}; text-transform:uppercase; letter-spacing:.06em; color:${shopOpen ? PLUM : "#666"};`, "shop", { press: true });
+  if (sb.press.pressed) {
+    play(SFX_TICK, 0.5);
+    shopOpen = !shopOpen;
+  }
+}
 function playerStrip(key, x, y, w, h, side, small) {
   const isEngine = !online && !friend && side === engineSide, oppName = online && side !== online.side ? online.opp?.seat?.who?.name || "opponent" : "";
-  const name = oppName || (friend ? side ? "black" : "white" : isEngine ? `engine · ${STRENGTHS[strength].name}` : me?.name || "you");
+  const wt = watch ? watchSeat(side) : null;
+  const name = wt ? `${wt.who?.name || "player"}  ${ratingOf(wt.who)}` : oppName ? `${oppName}  ${ratingOf(online.opp?.seat?.who)}` : friend ? side ? "black" : "white" : isEngine ? `engine · ${STRENGTHS[strength].name}` : `${me?.name || "you"}${online ? "  " + ratingOf(me) : ""}`;
   const running = clocks && !clocks.flag && !ended() && line.length > 0 && cursor === line.length && pos.side === side, t = clocks ? clocks.t[side] : 0, low = clocks && t < 20;
   const cw = clocks ? small ? 96 : 120 : 0;
   box("strip_" + key, `${at(x, y, w, h)} pointer-events:none;`);
@@ -2880,26 +2924,9 @@ function lobby(x, y, w, h, small) {
     return lobbyWide(x, y, w, h);
   const cols = 3, gap = small ? 5 : 8, rowsN = 4, foot = (small ? 30 + 6 + 34 + 4 : 3 * 40 + 40) + (small ? 31 : 36);
   const th = Math.max(small ? 36 : 44, Math.min(small ? 64 : 92, (h - foot - gap * rowsN) / rowsN)), tw = (w - gap * (cols - 1)) / cols;
-  const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0];
-  order.forEach((ci, i) => {
-    const c = CLOCKS[ci], tx = x + i % cols * (tw + gap), ty = y + Math.floor(i / cols) * (th + gap);
-    const t = box("qp" + i, `${at(tx, ty, tw, th)} display:flex; flex-direction:column; align-items:center; justify-content:center; gap:${th > 60 ? 4 : 1}px; background:#ffffff; border:1px solid ${RULE}; border-radius:5px; box-shadow:0 1px 2px rgba(0,0,0,.07); transition:background .12s; &:hover { background:rgba(27,120,208,.08); border-color:rgba(27,120,208,.45) } &:active { background:rgba(27,120,208,.16) }`, "", { press: true });
-    box("qpT" + i, `${at(tx, ty + th / 2 - (th > 60 ? 22 : 17), tw, th > 60 ? 28 : 22)} display:flex; justify-content:center; align-items:center; font:400 ${th > 60 ? 25 : small ? 19 : 20}px ${SANS}; color:${INK}; pointer-events:none;`, c ? `${c[0] / 60}+${c[1]}` : "∞");
-    box("qpS" + i, `${at(tx, ty + th / 2 + (th > 60 ? 8 : small && th < 44 ? 3 : 5), tw, 18)} display:flex; justify-content:center; font:400 ${small ? 12 : 14}px ${SANS}; color:${BROWN}; pointer-events:none;`, cap0(speedName(c)));
-    tip(tx, ty, tw, th, c ? `${c[0] / 60} minutes each, ${c[1]} second${c[1] === 1 ? "" : "s"} added per move` : "no clock: take all the time you like");
-    const waiting = [...having("seek")].filter((q) => q.seek.tc === ci && q.seek.by && q.seek.by !== me).length, mineHere = mySeek?.seek?.tc === ci;
-    box("qpW" + i, "display:none;");
-    if (waiting || mineHere)
-      box("qpS" + i, `${at(tx, ty + th / 2 + (th > 60 ? 8 : small && th < 44 ? 3 : 5), tw, 18)} display:flex; justify-content:center; font:600 ${small ? 12 : 13}px ${SANS}; color:${PLUM}; pointer-events:none;`, mineHere ? "waiting…" : `${waiting} waiting`);
-    if (mineHere)
-      box("qp" + i, `${at(tx, ty, tw, th)} background:rgba(27,120,208,.12); border:1px solid ${PLUM}; border-radius:5px;`, "", { press: true });
-    if (t.press.pressed)
-      seekOrJoin(ci);
-  });
+  lobbyTiles(x, y, w, h, th, gap, small);
   y += rowsN * (th + gap) + (small ? 4 : 8);
-  const here = [...having("fan")].length, iw = 116, sw0 = 60;
-  if (button("shopBtn", x + w - iw - sw0 - 6, y, sw0, small ? 26 : 28, "shop", shopOpen, 12))
-    shopOpen = !shopOpen;
+  const here = [...having("fan")].length, iw = 116, sw0 = -6;
   box("lobbyHere", `${at(x, y, w - iw - sw0 - 12, small ? 26 : 28)} display:flex; align-items:center; font:400 12.5px ${SANS}; color:${mySeek ? PLUM : BROWN}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`, mySeek ? `waiting for someone to tap ${CLOCKS[mySeek.seek.tc] ? CLOCKS[mySeek.seek.tc][0] / 60 + "+" + CLOCKS[mySeek.seek.tc][1] : "∞"}. tap it again to cancel` : here > 1 ? `${here} players here. tap a time to play one of them` : "nobody else here yet. invite a friend, or play the computer");
   if (button("invite", x + w - iw, y, iw, small ? 26 : 28, "invite a friend", false, 12)) {
     try {
@@ -2950,8 +2977,8 @@ function lobbyTiles(x, y, w, h, th, gap, small) {
     const c = CLOCKS[ci], tx = x + i % cols * (tw + gap), ty = y + Math.floor(i / cols) * (th + gap), big = th > 60;
     const waiting = [...having("seek")].filter((q) => q.seek.tc === ci && q.seek.by && q.seek.by !== me).length, mineHere = mySeek?.seek?.tc === ci;
     const t = box("qp" + i, `${at(tx, ty, tw, th)} background:${mineHere ? "rgba(27,120,208,.12)" : "#ffffff"}; border:1px solid ${mineHere ? PLUM : RULE}; border-radius:5px; box-shadow:0 1px 2px rgba(0,0,0,.07); transition:background .12s; &:hover { background:rgba(27,120,208,.08); border-color:rgba(27,120,208,.45) } &:active { background:rgba(27,120,208,.16) }`, "", { press: true });
-    box("qpT" + i, `${at(tx, ty + th / 2 - (big ? 26 : 17), tw, big ? 34 : 22)} display:flex; justify-content:center; align-items:center; font:400 ${big ? 30 : small ? 19 : 20}px ${SANS}; color:${INK}; pointer-events:none;`, c ? `${c[0] / 60}+${c[1]}` : "∞");
-    box("qpS" + i, `${at(tx, ty + th / 2 + (big ? 10 : small && th < 44 ? 3 : 5), tw, 20)} display:flex; justify-content:center; font:${waiting || mineHere ? 600 : 400} ${big ? 16 : small ? 12 : 13}px ${SANS}; color:${waiting || mineHere ? PLUM : BROWN}; pointer-events:none;`, mineHere ? "waiting…" : waiting ? `${waiting} waiting` : cap0(speedName(c)));
+    box("qpT" + i, `${at(tx, ty + th / 2 - (big ? 26 : small ? 19 : 17), tw, big ? 34 : 22)} display:flex; justify-content:center; align-items:center; font:400 ${big ? 30 : small ? 19 : 20}px ${SANS}; color:${INK}; pointer-events:none;`, c ? `${c[0] / 60}+${c[1]}` : "∞");
+    box("qpS" + i, `${at(tx, ty + th / 2 + (big ? 10 : small ? 4 : 5), tw, small ? 16 : 20)} align-items:center; display:flex; justify-content:center; font:${waiting || mineHere ? 600 : 400} ${big ? 16 : small ? 12 : 13}px ${SANS}; color:${waiting || mineHere ? PLUM : BROWN}; pointer-events:none;`, mineHere ? "waiting…" : waiting ? `${waiting} waiting` : cap0(speedName(c)));
     box("qpW" + i, "display:none;");
     tip(tx, ty, tw, th, c ? `${c[0] / 60} minutes each, ${c[1]} second${c[1] === 1 ? "" : "s"} added per move` : "no clock: take all the time you like");
     if (t.press.pressed)
@@ -3008,11 +3035,26 @@ function lobbyWide(x, y, w, h) {
 function lobbyAside() {
   const x = L.barX, w = L.bx + L.sq * 8 - L.barX, y0 = L.by + L.sq * 8 + GUT + 14, bottom = canvas.height - 14;
   box("asideHead", `${at(x, y0, w, 20)} font:500 11px ${SANS}; text-transform:uppercase; letter-spacing:.08em; color:${BROWN}; pointer-events:none;`, "online here");
-  const names = [...having("fan")].map((t) => t.player?.name).filter(Boolean).slice(0, Math.max(0, Math.floor((bottom - y0 - 24) / 24)));
-  for (let i = 0;i < 8; i++)
-    box("aside" + i, i < names.length ? `${at(x, y0 + 24 + i * 24, w, 22)} display:flex; align-items:center; gap:8px; font:400 14px ${SANS}; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;` : "display:none;", i < names.length ? `<span style="color:${GREEN}">●</span>` && `● ${names[i]}${t0(names[i])}` : "");
+  const games = liveGames().slice(0, 4), room0 = Math.max(0, Math.floor((bottom - y0 - 24 - (games.length ? 30 + games.length * 30 : 0)) / 24));
+  const fans = [...having("fan")].filter((t) => t.player?.name).sort((a, b) => (b.fan.rating || 1500) - (a.fan.rating || 1500)).slice(0, Math.min(8, room0));
+  for (let i = 0;i < 8; i++) {
+    const f = fans[i];
+    box("aside" + i, f ? `${at(x, y0 + 24 + i * 24, w, 22)} display:flex; align-items:center; font:400 14px ${SANS}; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;` : "display:none;", f ? `● ${f.player.name}${t0(f.player.name)}` : "");
+    box("asideR" + i, f ? `${at(x, y0 + 24 + i * 24, w, 22)} display:flex; align-items:center; justify-content:flex-end; font:400 13px ${SANS}; color:${BROWN}; font-variant-numeric:tabular-nums; pointer-events:none;` : "display:none;", f ? String(f.fan.rating || 1500) : "");
+  }
+  let gy = y0 + 24 + fans.length * 24 + 12;
+  box("liveHead", games.length ? `${at(x, gy, w, 20)} font:500 11px ${SANS}; text-transform:uppercase; letter-spacing:.08em; color:${BROWN}; pointer-events:none;` : "display:none;", "live games · watch");
+  gy += 22;
+  for (let i = 0;i < 4; i++) {
+    const g = games[i];
+    const b = box("live" + i, g ? `${at(x, gy + i * 30, w, 26)} display:flex; align-items:center; padding:0 8px; border-radius:4px; background:#fff; border:1px solid ${RULE}; font:400 12.5px ${SANS}; color:${INK}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; &:hover { color:${PLUM}; border-color:rgba(27,120,208,.45) }` : "display:none;", g ? `${g.w.seat.who?.name || "?"} vs ${g.b.seat.who?.name || "?"} · ${CLOCKS[g.w.seat.tc] ? CLOCKS[g.w.seat.tc][0] / 60 + "+" + CLOCKS[g.w.seat.tc][1] : "∞"}` : "", { press: true });
+    if (g && b.press.pressed)
+      startWatch(g.game);
+  }
 }
 const t0 = (n) => n === me?.name ? " (you)" : "";
+room.maxPlayers = 200;
+let watch = null;
 let mySeek = null, online = null;
 function seekOrJoin(ci) {
   play(SFX_TICK, 0.5);
@@ -3065,7 +3107,71 @@ function leaveOnline() {
   online = null;
   clocks = null;
 }
+function liveGames() {
+  const by = new Map;
+  for (const t of having("seat"))
+    if (t.seat.who) {
+      const g = by.get(t.seat.game) || [];
+      g.push(t);
+      by.set(t.seat.game, g);
+    }
+  return [...by.entries()].filter(([, g]) => g.length === 2 && !g.some((t) => t.seat.who === me) && !g.some((t) => t.seat.over === 1)).map(([game, g]) => ({ game, w: g.find((t) => t.seat.side === 0), b: g.find((t) => t.seat.side === 1) })).filter((x) => x.w && x.b);
+}
+const watchSeat = (side) => {
+  for (const t of having("seat"))
+    if (t.seat.game === watch?.game && t.seat.side === side)
+      return t.seat;
+  return null;
+};
+function startWatch(game) {
+  leaveOnline();
+  friend = false;
+  branches = [];
+  reset();
+  setMode("play");
+  engineSide = -1;
+  flipped = false;
+  hintsLeft = 0;
+  watch = { game, seen: 0 };
+  say("watching. the home button takes you back", 4);
+  play(SFX_TICK, 0.5);
+}
+function watchStep() {
+  if (!watch)
+    return;
+  if (mode !== "play") {
+    watch = null;
+    return;
+  }
+  const w = watchSeat(0), b = watchSeat(1);
+  if (!w || !b) {
+    if (!watch.ended) {
+      watch.ended = true;
+      say("that game is over", 5);
+    }
+    clocks = null;
+    return;
+  }
+  const total = w.n + b.n;
+  while (watch.seen < total) {
+    const i = watch.seen, m = i % 2 ? b.moves[(i - 1) / 2] : w.moves[i / 2];
+    if (cursor !== line.length)
+      goto(line.length);
+    playMove(m);
+    watch.seen++;
+  }
+  const c = CLOCKS[w.tc], lastAt = Math.max(w.at, b.at), toMove = total % 2;
+  const live = (sd) => {
+    const st = sd ? b : w;
+    if (!c)
+      return 0;
+    const left = st.n ? st.left : c[0];
+    return total > 0 && toMove === sd && !pos.outcome() ? left - (time.now - lastAt) : left;
+  };
+  clocks = c ? { t: [live(0), live(1)], inc: c[1], last: clock(), flag: !!pos.outcome() } : null;
+}
 function onlineStep() {
+  watchStep();
   for (const q of having("seek"))
     if (!q.seek.by)
       destroy(q);
@@ -3097,6 +3203,11 @@ function onlineStep() {
     return;
   }
   const gone = S.opp.seat === undefined || !S.opp.seat.who, opp = gone ? null : S.opp.seat;
+  if (opp?.who) {
+    S.oppWho = opp.who;
+    if (!S.oppRating)
+      S.oppRating = ratingOf(opp.who);
+  }
   const white = S.side ? opp : mine, black = S.side ? mine : opp, c = CLOCKS[S.tc];
   if (opp) {
     let oppIn = 0;
@@ -3158,7 +3269,12 @@ function onlineStep() {
   const end = pos.outcome() || S.result;
   if (end && !S.scored) {
     S.scored = true;
-    const won = new RegExp(`${S.side ? "black" : "white"} wins`).test(end);
+    const won = new RegExp(`${S.side ? "black" : "white"} wins`).test(end), lost = new RegExp(`${S.side ? "white" : "black"} wins`).test(end);
+    const oppPl = opp?.who || S.oppWho;
+    if (oppPl && S.mine.seat.n + (opp?.n || 1) >= 2) {
+      const d = rate(oppPl, won ? 1 : lost ? 0 : 0.5, S.oppRating);
+      say(`${end}. rating ${ratingOf(me)} (${d >= 0 ? "+" : ""}${d})`, 8);
+    }
     if (won) {
       earn("online_win");
       moment(/checkmate/.test(end) ? `checkmated ${opp?.who?.name || "my opponent"}` : `beat ${opp?.who?.name || "my opponent"}`, 10, 3);
