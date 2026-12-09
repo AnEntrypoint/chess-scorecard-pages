@@ -32,9 +32,25 @@ let playOver = "", hintsLeft = 3, persona = 0, adaptive = false, friend = false,
 let preview = null, showControl = false, coords = true, theme = 0, focus = false, studies = [], repertoire = new Set, mineOnly = false, bookSeen = new Set;
 let tactic = null, tacRating = 1200, tacBest = { rush: 0, streak: 0 }, tacSeen = 0, tacAgain = [], basics = null, insight = "", mateAt = 0;
 const PERSONAS = ["balanced", "aggressive", "solid"];
-const THEMES = [["brown", "#f0d9b5", "#b58863"], ["sage", "#eee6cf", "#7e9373"], ["slate", "#e3e8ea", "#8ea4b0"], ["stone", "#ebe9e4", "#a8a49b"]];
+const THEMES = [
+  ["brown", "#f0d9b5", "#b58863"],
+  ["sage", "#eee6cf", "#7e9373"],
+  ["slate", "#e3e8ea", "#8ea4b0"],
+  ["stone", "#ebe9e4", "#a8a49b"],
+  ["ocean", "#dfe8f1", "#4f7bb3", "board_ocean"],
+  ["forest", "#eeeed2", "#769656", "board_forest"],
+  ["royal", "#efe7f4", "#8b68b0", "board_royal"]
+];
+const owns = (k) => !k || (me?.owns || []).includes(k);
+let shopOpen = false, ownsSeen = null;
 let pieceSet = 1;
-const PIECE_SETS = [["ink", PIECES], ["flat", "cdn/value.409f607c7dd9651c3dcc8443e6574e83f057ad5fec4ed265d2eba0b765857536.png"]];
+const PIECE_SETS = [
+  ["ink", PIECES],
+  ["flat", "cdn/value.409f607c7dd9651c3dcc8443e6574e83f057ad5fec4ed265d2eba0b765857536.png"],
+  ["marble", "set-marble.png", "pieces_marble"],
+  ["wood", "set-wood.png", "pieces_wood"],
+  ["neon", "set-neon.png", "pieces_neon"]
+];
 const NAGS = ["", "!", "?", "!!", "??", "!?", "?!"];
 let muted = false, setup = null, more = false;
 const MODE_TIPS = { lobby: "pick a time control and play: the quick pairing grid", basics: "how each piece moves: collect the dots, then knight routes", mates: "six classic checkmate patterns, one position each", tactics: "themed puzzles, puzzle rush, streak and the daily puzzle, with a puzzle rating", learn: "your contents page: every skill, your progress, what to do next", lessons: "ten tactics and endgame ideas, one position each to solve", analyze: "any position or game: the engine reads it and grades every move", play: "a game against the engine at five strengths, with clocks", openings: "drill 30 named opening lines until they're automatic", guess: "paste a master's game and guess each of their moves", puzzles: "your own mistakes, back as puzzles to fix", endgame: "six key endings to win or hold against the engine", vision: "tap the named square: learn the board's coordinates", blind: "play with the pieces hidden, to train calculation", setup: "place pieces to build any position", judge: "say who stands better, then see the engine's verdict" };
@@ -233,6 +249,10 @@ function playMove(m) {
   const legal = pos.legal();
   if (!legal.includes(m))
     return;
+  if (online && !online.remote && (pos.side !== online.side || cursor !== line.length || ended())) {
+    selected = -1;
+    return;
+  }
   if (mode === "openings" && book && cursor < book.line.length && pos.side === book.side) {
     const want = book.line[cursor], mine = pos.san(m, legal);
     if (mine !== want) {
@@ -409,6 +429,12 @@ function reset(fen = START) {
 }
 const ended = () => pos.outcome() || (cursor === line.length ? playOver : "");
 function setMode(k) {
+  if (k !== "lobby" && mySeek) {
+    destroy(mySeek);
+    mySeek = null;
+  }
+  if (online && k !== "play")
+    leaveOnline();
   noteUntil = 0;
   if (mode === "guess" && guess && k !== "guess") {
     line = guess.line;
@@ -541,6 +567,8 @@ function setupFen() {
   return `${rows.join("/")} ${setup.side ? "b" : "w"} ${castle || "-"} - 0 1`;
 }
 function tickClock() {
+  if (online)
+    return;
   if (mode !== "play" || !clocks || clocks.flag)
     return;
   const now = clock(), dt = (now - clocks.last) / 1000;
@@ -566,7 +594,7 @@ function earn(k) {
     if (t.player === me && !(t.fan.earned & bit))
       t.fan.earned = t.fan.earned | bit;
 }
-const TROPHY_BITS = { first_win: 1, strong_win: 2, puzzles_25: 4, rush_20: 8, pieces: 16 };
+const TROPHY_BITS = { first_win: 1, strong_win: 2, puzzles_25: 4, rush_20: 8, pieces: 16, online_win: 32 };
 function moment(title, before, after) {
   try {
     page.moment(title, before, after);
@@ -1364,7 +1392,7 @@ function bottomLine(e, end) {
     return L2(`${mover} to play: ${TN[t.p.t]}`, t.kind === "rush" ? `${t.solved} solved, ${3 - t.strikes} lives.` : t.kind === "streak" ? `streak ${t.solved}. one miss ends it.` : `puzzle rated ${t.p.r}. you: ${tacRating}.`, PLUM);
   }
   if (mode === "lobby")
-    return L2("quick pairing", `you play the ${STRENGTHS[strength].name} engine. pick a time.`);
+    return L2("quick pairing", mySeek ? "waiting for an opponent…" : "tap a time to play someone here. the computer is below.");
   if (mode === "learn") {
     const nx = nextSkill();
     return L2(`next up: ${nx.name.toLowerCase()}`, `${nx.what}.`);
@@ -1399,7 +1427,7 @@ function bottomLine(e, end) {
   const w = whiteScore(cursor, top.score);
   return L2(`play ${top.san}`, `${sanWords(top.san)}. ${verdictOf(w)} (${scoreText(w)}).`, PLUM);
 }
-const veiled = () => (hints || evalOff) && hintPly !== cursor;
+const veiled = () => online && !ended() || (hints || evalOff) && hintPly !== cursor;
 const scoreVeiled = () => veiled() && (mode !== "analyze" || evalOff);
 const whiteScore = (ply, s) => {
   const p0 = new Position(startFen).side;
@@ -1468,10 +1496,16 @@ function layout() {
     return { wide, sq, bx, by, bar, barX: bx - bar - 8 - GUT, px: 0, py: 0, pw: 0, ph: 0, title: null };
   }
   if (wide) {
-    const sq = Math.floor(Math.min(H - 2 * pad - GUT, (W - pad * 3 - bar - 8 - GUT) * 0.6) / 8);
-    const bx = x0 + pad + bar + 8 + GUT, by = y0 + Math.max(pad, (H - sq * 8 - GUT) / 2);
+    const HEAD = H < 620 ? 44 : 52, head = { x: x0 + pad, y: y0, w: W - 2 * pad, h: HEAD }, hy = y0 + HEAD, hH = H - HEAD;
+    if (mode === "lobby") {
+      const sq = Math.floor(Math.min((hH - 2 * pad) * 0.62, W * 0.22) / 8), bx = x0 + pad + bar + 8 + GUT, by = hy + pad;
+      const cx = bx + sq * 8 + 24, px = cx + 14;
+      return { wide, sq, bx, by, bar, barX: x0 + pad, px, py: hy + pad + 12, pw: x0 + W - pad - 14 - px, ph: hH - 2 * pad - 24, title: null, card: [cx, hy + pad, x0 + W - pad - cx, hH - 2 * pad], head, lobbyWide: true };
+    }
+    const sq = Math.floor(Math.min(hH - 2 * pad - GUT, (W - pad * 3 - bar - 8 - GUT) * 0.6) / 8);
+    const bx = x0 + pad + bar + 8 + GUT, by = hy + Math.max(pad, (hH - sq * 8 - GUT) / 2);
     const cx = bx + sq * 8 + 24, px = cx + 14;
-    return { wide, sq, bx, by, bar, barX: x0 + pad, px, py: y0 + pad + 12, pw: x0 + W - pad - 14 - px, ph: H - 2 * pad - 24, title: null, card: [cx, y0 + pad, x0 + W - pad - cx, H - 2 * pad] };
+    return { wide, sq, bx, by, bar, barX: x0 + pad, px, py: hy + pad + 12, pw: x0 + W - pad - 14 - px, ph: hH - 2 * pad - 24, title: null, card: [cx, hy + pad, x0 + W - pad - cx, hH - 2 * pad], head };
   }
   const title = { x: x0 + pad, y: y0 + 8, w: W - 2 * pad };
   const sq = Math.floor(Math.min(W - 2 * pad - bar - 8 - GUT, H * 0.5) / 8);
@@ -1539,6 +1573,7 @@ function frame() {
       });
     } catch (e) {}
   }
+  onlineStep();
   tickClock();
   if ((clock() & 1023) < 20)
     countPlay();
@@ -1573,7 +1608,7 @@ function frame() {
       play(SFX_END, 0.6);
     }
   }
-  if (mode === "play" && !friend && !gameScored && line.length && ended()) {
+  if (mode === "play" && !friend && !online && !gameScored && line.length && ended()) {
     gameScored = true;
     const end = ended(), won = youSide ? /black wins/.test(end) : /white wins/.test(end), lost = youSide ? /white wins/.test(end) : /black wins/.test(end);
     if (won) {
@@ -1837,8 +1872,88 @@ function frame() {
       focus = false;
   } else
     panel(e, end);
+  shopStep();
   drawTip();
   hideRest();
+}
+function shopStep() {
+  const list = me?.owns || [], fresh = ownsSeen ? list.filter((k) => !ownsSeen.includes(k)) : [];
+  ownsSeen = list.slice();
+  for (const k of fresh) {
+    const ps = PIECE_SETS.findIndex((p) => p[2] === k), th = THEMES.findIndex((t) => t[3] === k);
+    if (ps >= 0) {
+      pieceSet = ps;
+      say(`${PIECE_SETS[ps][0]} pieces are yours`, 3);
+      play(SFX_END, 0.5);
+    }
+    if (th >= 0) {
+      theme = th;
+      say(`the ${THEMES[th][0]} board is yours`, 3);
+      play(SFX_END, 0.5);
+    }
+    if (k === "tip") {
+      say("thank you. the coach is grateful", 3);
+      play(SFX_END, 0.5);
+    }
+  }
+  if (!shopOpen)
+    return;
+  const cw = canvas.width, ch = canvas.height, w = Math.min(560, cw - 20), small = cw < 600;
+  const cell = small ? Math.floor((w - 40 - 3 * 8) / 4) : 92, h = Math.min(ch - 20, (small ? 2 * (cell + 46) : 2 * (cell + 40)) + 190);
+  const x = (cw - w) / 2, y = Math.max(10, (ch - h) / 2);
+  const shade = box("shopShade", `position:absolute; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,.35); z-index:30;`, "", { press: true });
+  if (shade.press.pressed)
+    shopOpen = false;
+  box("shopCard", `${at(x, y, w, h)} background:#ffffff; border-radius:8px; box-shadow:0 10px 40px rgba(0,0,0,.3); z-index:31;`, "", { press: true });
+  const Z = " z-index:32;";
+  box("shopTitle", `${at(x + 20, y + 14, w - 80, 32)} display:flex; align-items:center; font:400 24px ${SANS}; color:${INK};${Z}`, "Shop");
+  if (button("shopX", x + w - 46, y + 14, 30, 30, "✕", false, 14))
+    shopOpen = false;
+  pool.get("shopX").style += Z;
+  pool.get("shopX").shown = pool.get("shopX").style;
+  let ry = y + 58;
+  const row = (title, items, draw) => {
+    box("shopH_" + title, `${at(x + 20, ry, w - 40, 18)} font:500 11px ${SANS}; text-transform:uppercase; letter-spacing:.08em; color:${BROWN};${Z}`, title);
+    ry += 22;
+    items.forEach((it, i) => {
+      const cx = x + 20 + i * (cell + 8), on = it.on, mine = owns(it.key);
+      const b = box(`shopI_${title}${i}`, `${at(cx, ry, cell, cell)} border-radius:6px; border:2px solid ${on ? PLUM : RULE}; background:#f7f6f4; overflow:hidden; &:hover { border-color:rgba(27,120,208,.6) }${Z}`, "", { press: true });
+      draw(it, cx, ry, i);
+      box(`shopL_${title}${i}`, `${at(cx, ry + cell + 3, cell, 16)} display:flex; justify-content:center; font:${on ? 600 : 400} 12.5px ${SANS}; color:${on ? PLUM : INK};${Z}`, it.name);
+      box(`shopP_${title}${i}`, `${at(cx, ry + cell + 19, cell, 15)} display:flex; justify-content:center; font:400 11.5px ${SANS}; color:${mine ? GREEN : BROWN};${Z}`, on ? "in use" : mine ? "owned" : `${it.price} spoins`);
+      if (b.press.pressed) {
+        play(SFX_TICK, 0.5);
+        if (mine)
+          it.use();
+        else {
+          try {
+            open("spawn:buy/" + it.key);
+          } catch (e) {}
+        }
+      }
+    });
+    ry += cell + 42;
+  };
+  row("pieces", PIECE_SETS.map((p, i) => ({ name: p[0], key: p[2], price: 150, on: pieceSet === i, use: () => pieceSet = i })).slice(small ? 1 : 1), (it, cx, cy, i) => {
+    const src = PIECE_SETS[i + 1][1], q = (cell - 8) / 2;
+    box(`shopK${i}`, `${at(cx + 4, cy + cell / 2 - q / 2 - 2, q, q)} background-image:url("${src}"); background-size:1200% 100%; background-position:${1 / 11 * 100}% 0%; pointer-events:none;${Z}`);
+    box(`shopQ${i}`, `${at(cx + cell / 2, cy + cell / 2 - q / 2 - 2, q - 4, q)} background-image:url("${src}"); background-size:1200% 100%; background-position:${11 / 11 * 100}% 0%; pointer-events:none;${Z}`);
+  });
+  const tb = THEMES.map((t, i) => ({ t, i })).filter(({ i }) => i === 0 || THEMES[i][3]);
+  row("boards", tb.map(({ t, i }) => ({ name: t[0], key: t[3], price: 100, on: theme === i, use: () => theme = i })), (it, cx, cy, i) => {
+    const t = tb[i].t, q = (cell - 4) / 4;
+    for (let k = 0;k < 16; k++)
+      box(`shopB${i}_${k}`, `${at(cx + 2 + k % 4 * q, cy + 2 + Math.floor(k / 4) * q, q, q)} background:${(k % 4 + Math.floor(k / 4)) % 2 ? t[2] : t[1]}; pointer-events:none;${Z}`);
+  });
+  const tipOwn = (me?.owns || []).filter((k) => k === "tip").length;
+  box("shopTipT", `${at(x + 20, ry, w - 200, 36)} display:flex; align-items:center; font:400 13.5px ${SANS}; color:${INK};${Z}`, tipOwn ? `you've tipped the coach ${tipOwn}× — thank you` : "enjoying the coach? leave a tip");
+  if (button("shopTip", x + w - 170, ry, 150, 36, "tip the coach", false, 13, true)) {
+    try {
+      open("spawn:buy/tip");
+    } catch (e) {}
+  }
+  pool.get("shopTip").style += Z;
+  pool.get("shopTip").shown = pool.get("shopTip").style;
 }
 let wasDown2 = false, wasDownPromo = false, hang = [], hangKey = "";
 function targets(from) {
@@ -1876,6 +1991,43 @@ function arrow(key, from, to, color, thick) {
 }
 function modeControls(lastBranch) {
   const c = [];
+  if (mode === "play" && online) {
+    const S = online, mine = S.mine?.seat, opp = S.opp?.seat, over = !!ended();
+    if (!S.opp && !over) {
+      c.push(["wait", "finding your opponent…", null]);
+      return c;
+    }
+    if (!over && mine && opp) {
+      if (opp.over === 2 && mine.over !== 3)
+        c.push(["accept", "accept draw", () => {
+          mine.over = 3;
+        }, { solid: true }]);
+      else
+        c.push(["draw", mine.over === 2 ? "draw offered" : "offer a draw", () => {
+          if (mine.over !== 2) {
+            mine.over = 2;
+            say("draw offered", 3);
+          }
+        }, { on: mine.over === 2 }]);
+      c.push(["resign", "resign", () => {
+        mine.over = 1;
+      }]);
+    }
+    if (over)
+      c.push(["lobbyBack", "new opponent", () => {
+        leaveOnline();
+        setMode("lobby");
+      }, { solid: true }], ["reviewG", "review this game", () => {
+        const n = line.length;
+        leaveOnline();
+        setMode("analyze");
+        cursor = -1;
+        pos = positionAt(n);
+        cursor = n;
+        say("review: press key moment to walk its turning points", 6);
+      }]);
+    return c;
+  }
   if (mode === "play" && (!line.length || more) || mode === "endgame")
     c.push(["strength", `engine: ${STRENGTHS[strength].name}`, () => {
       strength = strength % 5 + 1;
@@ -2104,21 +2256,19 @@ function panel(e, end) {
   let y = L.py;
   const small = !wide, tight = wide && L.ph < 620, gap = small || tight ? 6 : 9;
   if (L.title) {
-    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:400 19px ${SANS}; letter-spacing:-.01em; color:${INK};`, "Learn Chess");
+    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:400 19px ${SANS}; letter-spacing:-.01em; color:${INK};`, "I-Chess");
     box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:italic 12px ${SANS_ITALIC};${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right; padding-top:4px;`, "");
   } else {
-    box("title", `${at(px, y - 2, pw, 32)} font:400 ${tight ? 22 : 26}px ${SANS}; letter-spacing:-.01em; color:${INK}; line-height:1;`, "Learn Chess");
-    box("sub", `${at(px, y + 9, pw, 20)} font:italic 13px ${SANS_ITALIC}; color:${BROWN}; text-align:right;`, "");
-    box("titleRule", `${at(px, y + (tight ? 26 : 33), pw, 1)} background:${RULE};`);
-    y += tight ? 31 : 40;
+    ["title", "sub", "titleRule"].forEach((k) => box(k, "display:none;"));
+    header(L.head);
   }
   const th = small ? 24 : tight ? 22 : 26, fs = small ? 10 : tight ? 10.5 : 11.5, cw = fs * (small ? 0.72 : 0.76), tgap = small ? 6 : 12;
-  const tabW = (l) => l.length * cw + 4, label = { ...Object.fromEntries(MODES) }, lw = small || pw < 420 ? 0 : 58;
+  const tabW = (l) => l.length * cw + 4, label = { ...Object.fromEntries(MODES) }, lw = 0;
   const quick = ["lobby", "tactics", "learn", "analyze"];
   if (!quick.includes(mode))
     quick[3] = mode;
   label._all = tabsOpen ? "close" : "all ▾";
-  const groups = !small ? pw < 420 ? [["", TAB_GROUPS.flatMap(([, ks]) => ks)]] : TAB_GROUPS : tabsOpen ? [...TAB_GROUPS.slice(0, -1), [TAB_GROUPS.at(-1)[0], [...TAB_GROUPS.at(-1)[1], "_all"]]] : [["", [...quick, "_all"]]];
+  const groups = !small ? [["", (TAB_GROUPS.find(([, ks]) => ks.includes(mode)) || TAB_GROUPS[0])[1]]] : tabsOpen ? [...TAB_GROUPS.slice(0, -1), [TAB_GROUPS.at(-1)[0], [...TAB_GROUPS.at(-1)[1], "_all"]]] : [["", [...quick, "_all"]]];
   const rows = [];
   for (const [g, ks] of groups) {
     let r = { g, tabs: [] }, rw = lw;
@@ -2158,7 +2308,7 @@ function panel(e, end) {
     }
   });
   y += rows.length * (th + 2) + 6;
-  const sheet = more && !["learn", "vision", "basics", "lobby"].includes(mode) || mode === "play" && (small || tight) && line.length > 0 && !end;
+  const sheet = mode === "lobby" && L.wide || more && !["learn", "vision", "basics", "lobby"].includes(mode) || mode === "play" && (small || tight) && line.length > 0 && !end;
   const bl = sheet ? { head: "", sub: "", color: INK } : bottomLine(e, end), { head, sub: rest } = bl;
   const cap = cap0;
   const hh = small || tight ? 26 : head.length > 40 ? 30 : 40, sh = rest ? small || tight ? 18 : 24 : 0;
@@ -2351,7 +2501,7 @@ function panel(e, end) {
     }
     y += gap;
     let gradeText = "", gradeColor = INK_SOFT;
-    if (cursor > 0) {
+    if (cursor > 0 && !(online && !end)) {
       const gr = grade(cursor - 1), mv = line[cursor - 1], n = moveNumber(cursor - 1);
       if (gr.g === GRADES.pending)
         gradeText = `${n} ${mv.san}: grading…`;
@@ -2473,11 +2623,15 @@ function panel(e, end) {
           say(evalOff ? "eval off: think it through yourself. show engine brings it back here" : "eval on");
         } else if (k === "queen") {
           autoQueen = !autoQueen;
-        } else if (k === "theme")
-          theme = (theme + 1) % THEMES.length;
-        else if (k === "pieces")
-          pieceSet = (pieceSet + 1) % PIECE_SETS.length;
-        else if (k === "coords")
+        } else if (k === "theme") {
+          do
+            theme = (theme + 1) % THEMES.length;
+          while (!owns(THEMES[theme][3]));
+        } else if (k === "pieces") {
+          do
+            pieceSet = (pieceSet + 1) % PIECE_SETS.length;
+          while (!owns(PIECE_SETS[pieceSet][2]));
+        } else if (k === "coords")
           coords = !coords;
         else if (k === "focus") {
           focus = true;
@@ -2526,8 +2680,38 @@ function panel(e, end) {
     y = review(px, y, pw, small, gap);
   scoresheet(px, y, pw, bottom - y, small);
 }
+function header(hd) {
+  const { x, y, w, h } = hd, ic = h - 16;
+  box("hdrBar", `${at(0, y + h - 1, canvas.width, 1)} background:${RULE}; pointer-events:none;`);
+  box("hdrIcon", `${at(x, y + 8, ic, ic)} background-image:url("${PIECE_SETS[pieceSet][1]}"); background-size:1200% 100%; background-position:${7 / 11 * 100}% 0%; pointer-events:none;`);
+  const logo = box("hdrLogo", `${at(x + ic + 6, y, 120, h)} display:flex; align-items:center; font:400 ${h > 48 ? 27 : 23}px ${SANS}; letter-spacing:-.01em; color:#555; &:hover { color:${PLUM} }`, "I-Chess", { press: true });
+  if (logo.press.pressed && mode !== "lobby") {
+    play(SFX_TICK, 0.5);
+    setMode("lobby");
+  }
+  let nx = x + ic + 6 + (h > 48 ? 118 : 104);
+  for (const [g, ks] of TAB_GROUPS) {
+    const on = ks.includes(mode), gw = g.length * 9.5 + 24;
+    const b = box("hdrNav_" + g, `${at(nx, y, gw, h)} display:flex; align-items:center; justify-content:center; font:${on ? 600 : 500} 13px ${SANS}; text-transform:uppercase; letter-spacing:.06em; color:${on ? PLUM : "#666"}; &:hover { color:${PLUM}; background:rgba(0,0,0,.03) }`, g, { press: true });
+    if (MODE_TIPS[ks[0]])
+      tip(nx, y, gw, h, ks.map((k) => Object.fromEntries(MODES)[k]).join(" · "));
+    if (b.press.pressed && !on) {
+      play(SFX_TICK, 0.5);
+      setMode(ks[0]);
+    }
+    nx += gw + 4;
+  }
+  const sb = box("hdrShop", `${at(nx, y, 70, h)} display:flex; align-items:center; justify-content:center; font:${shopOpen ? 600 : 500} 13px ${SANS}; text-transform:uppercase; letter-spacing:.06em; color:${shopOpen ? PLUM : "#666"}; &:hover { color:${PLUM}; background:rgba(0,0,0,.03) }`, "shop", { press: true });
+  if (sb.press.pressed) {
+    play(SFX_TICK, 0.5);
+    shopOpen = !shopOpen;
+  }
+  const here = [...having("fan")].length;
+  box("hdrOnline", `${at(x + w - 220, y, 220, h)} display:flex; align-items:center; justify-content:flex-end; gap:6px; font:400 13px ${SANS}; color:#777; pointer-events:none;`, `● ${here} online here`);
+}
 function playerStrip(key, x, y, w, h, side, small) {
-  const isEngine = !friend && side === engineSide, name = friend ? side ? "black" : "white" : isEngine ? `engine · ${STRENGTHS[strength].name}` : me?.name || "you";
+  const isEngine = !online && !friend && side === engineSide, oppName = online && side !== online.side ? online.opp?.seat?.who?.name || "opponent" : "";
+  const name = oppName || (friend ? side ? "black" : "white" : isEngine ? `engine · ${STRENGTHS[strength].name}` : me?.name || "you");
   const running = clocks && !clocks.flag && !ended() && line.length > 0 && cursor === line.length && pos.side === side, t = clocks ? clocks.t[side] : 0, low = clocks && t < 20;
   const cw = clocks ? small ? 96 : 120 : 0;
   box("strip_" + key, `${at(x, y, w, h)} pointer-events:none;`);
@@ -2690,7 +2874,11 @@ function startGame(ci, vsFriend = false) {
   play(SFX_MOVE, 0.6);
 }
 function lobby(x, y, w, h, small) {
-  const cols = 3, gap = small ? 5 : 8, rowsN = 4, foot = small ? 30 + 6 + 34 + 4 : 3 * 40 + 40;
+  if (L.lobbyWide)
+    lobbyAside();
+  if (!small && w > 560)
+    return lobbyWide(x, y, w, h);
+  const cols = 3, gap = small ? 5 : 8, rowsN = 4, foot = (small ? 30 + 6 + 34 + 4 : 3 * 40 + 40) + (small ? 31 : 36);
   const th = Math.max(small ? 36 : 44, Math.min(small ? 64 : 92, (h - foot - gap * rowsN) / rowsN)), tw = (w - gap * (cols - 1)) / cols;
   const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0];
   order.forEach((ci, i) => {
@@ -2699,10 +2887,26 @@ function lobby(x, y, w, h, small) {
     box("qpT" + i, `${at(tx, ty + th / 2 - (th > 60 ? 22 : 17), tw, th > 60 ? 28 : 22)} display:flex; justify-content:center; align-items:center; font:400 ${th > 60 ? 25 : small ? 19 : 20}px ${SANS}; color:${INK}; pointer-events:none;`, c ? `${c[0] / 60}+${c[1]}` : "∞");
     box("qpS" + i, `${at(tx, ty + th / 2 + (th > 60 ? 8 : small && th < 44 ? 3 : 5), tw, 18)} display:flex; justify-content:center; font:400 ${small ? 12 : 14}px ${SANS}; color:${BROWN}; pointer-events:none;`, cap0(speedName(c)));
     tip(tx, ty, tw, th, c ? `${c[0] / 60} minutes each, ${c[1]} second${c[1] === 1 ? "" : "s"} added per move` : "no clock: take all the time you like");
+    const waiting = [...having("seek")].filter((q) => q.seek.tc === ci && q.seek.by && q.seek.by !== me).length, mineHere = mySeek?.seek?.tc === ci;
+    box("qpW" + i, "display:none;");
+    if (waiting || mineHere)
+      box("qpS" + i, `${at(tx, ty + th / 2 + (th > 60 ? 8 : small && th < 44 ? 3 : 5), tw, 18)} display:flex; justify-content:center; font:600 ${small ? 12 : 13}px ${SANS}; color:${PLUM}; pointer-events:none;`, mineHere ? "waiting…" : `${waiting} waiting`);
+    if (mineHere)
+      box("qp" + i, `${at(tx, ty, tw, th)} background:rgba(27,120,208,.12); border:1px solid ${PLUM}; border-radius:5px;`, "", { press: true });
     if (t.press.pressed)
-      startGame(ci);
+      seekOrJoin(ci);
   });
   y += rowsN * (th + gap) + (small ? 4 : 8);
+  const here = [...having("fan")].length, iw = 116, sw0 = 60;
+  if (button("shopBtn", x + w - iw - sw0 - 6, y, sw0, small ? 26 : 28, "shop", shopOpen, 12))
+    shopOpen = !shopOpen;
+  box("lobbyHere", `${at(x, y, w - iw - sw0 - 12, small ? 26 : 28)} display:flex; align-items:center; font:400 12.5px ${SANS}; color:${mySeek ? PLUM : BROWN}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`, mySeek ? `waiting for someone to tap ${CLOCKS[mySeek.seek.tc] ? CLOCKS[mySeek.seek.tc][0] / 60 + "+" + CLOCKS[mySeek.seek.tc][1] : "∞"}. tap it again to cancel` : here > 1 ? `${here} players here. tap a time to play one of them` : "nobody else here yet. invite a friend, or play the computer");
+  if (button("invite", x + w - iw, y, iw, small ? 26 : 28, "invite a friend", false, 12)) {
+    try {
+      open("spawn:invite");
+    } catch (e) {}
+  }
+  y += (small ? 26 : 28) + (small ? 5 : 8);
   const lh = small ? 30 : 32, lvW = Math.min(36, (w * 0.55 - 70) / 5);
   box("lvLab", `${at(x, y, 60, lh)} display:flex; align-items:center; font:500 13px ${SANS}; color:${BROWN};`, "level");
   for (let k = 1;k <= 5; k++) {
@@ -2739,6 +2943,227 @@ function lobby(x, y, w, h, small) {
       act();
     }
   });
+}
+function lobbyTiles(x, y, w, h, th, gap, small) {
+  const cols = 3, tw = (w - gap * (cols - 1)) / cols, order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0];
+  order.forEach((ci, i) => {
+    const c = CLOCKS[ci], tx = x + i % cols * (tw + gap), ty = y + Math.floor(i / cols) * (th + gap), big = th > 60;
+    const waiting = [...having("seek")].filter((q) => q.seek.tc === ci && q.seek.by && q.seek.by !== me).length, mineHere = mySeek?.seek?.tc === ci;
+    const t = box("qp" + i, `${at(tx, ty, tw, th)} background:${mineHere ? "rgba(27,120,208,.12)" : "#ffffff"}; border:1px solid ${mineHere ? PLUM : RULE}; border-radius:5px; box-shadow:0 1px 2px rgba(0,0,0,.07); transition:background .12s; &:hover { background:rgba(27,120,208,.08); border-color:rgba(27,120,208,.45) } &:active { background:rgba(27,120,208,.16) }`, "", { press: true });
+    box("qpT" + i, `${at(tx, ty + th / 2 - (big ? 26 : 17), tw, big ? 34 : 22)} display:flex; justify-content:center; align-items:center; font:400 ${big ? 30 : small ? 19 : 20}px ${SANS}; color:${INK}; pointer-events:none;`, c ? `${c[0] / 60}+${c[1]}` : "∞");
+    box("qpS" + i, `${at(tx, ty + th / 2 + (big ? 10 : small && th < 44 ? 3 : 5), tw, 20)} display:flex; justify-content:center; font:${waiting || mineHere ? 600 : 400} ${big ? 16 : small ? 12 : 13}px ${SANS}; color:${waiting || mineHere ? PLUM : BROWN}; pointer-events:none;`, mineHere ? "waiting…" : waiting ? `${waiting} waiting` : cap0(speedName(c)));
+    box("qpW" + i, "display:none;");
+    tip(tx, ty, tw, th, c ? `${c[0] / 60} minutes each, ${c[1]} second${c[1] === 1 ? "" : "s"} added per move` : "no clock: take all the time you like");
+    if (t.press.pressed)
+      seekOrJoin(ci);
+  });
+}
+function lobbyWide(x, y, w, h) {
+  const gap = 10, gw = Math.round(w * 0.62), th = Math.max(48, Math.min(120, (h - gap * 3) / 4));
+  lobbyTiles(x, y, gw, h, th, gap, false);
+  const rx = x + gw + 18, rw = w - gw - 18;
+  let ry = y;
+  const bh = Math.max(44, Math.min(62, (h - 200) / 3));
+  [["vsEngine", "play the computer", `level ${strength}, no clock`, () => startGame(0)], ["vsFriend", "play with a friend", "same screen, take turns", () => startGame(clockAt || 5, true)], ["toBoard", "analysis board", "move freely, the engine reads", () => setMode("analyze")]].forEach(([k, lab, sub, act]) => {
+    const b = box("way_" + k, `${at(rx, ry, rw, bh)} display:flex; align-items:center; justify-content:center; padding-bottom:${bh > 52 ? 14 : 0}px; background:#ffffff; border:1px solid ${RULE}; border-radius:5px; box-shadow:0 1px 2px rgba(0,0,0,.07); font:500 14px ${SANS}; text-transform:uppercase; letter-spacing:.06em; color:${INK}; &:hover { background:rgba(27,120,208,.08); color:${PLUM} }`, lab, { press: true });
+    box("wayS_" + k, bh > 52 ? `${at(rx, ry + bh / 2 + 4, rw, 18)} display:flex; justify-content:center; font:400 12px ${SANS}; color:${BROWN}; pointer-events:none;` : "display:none;", sub);
+    if (b.press.pressed) {
+      play(SFX_TICK, 0.5);
+      act();
+    }
+    ry += bh + 8;
+  });
+  ry += 4;
+  const lh = 30, lvW = (rw - 4 * 4) / 5;
+  box("lvLab", `${at(rx, ry, rw, 18)} font:500 11px ${SANS}; text-transform:uppercase; letter-spacing:.08em; color:${BROWN};`, `computer level · ${STRENGTHS[strength].name}`);
+  ry += 20;
+  for (let k = 1;k <= 5; k++) {
+    tip(rx + (k - 1) * (lvW + 4), ry, lvW, lh, `${STRENGTHS[k].name}, about ${ENGINE_RATING[k]}`);
+    if (button("lv" + k, rx + (k - 1) * (lvW + 4), ry, lvW, lh, String(k), strength === k, 13)) {
+      strength = k;
+      play(SFX_TICK, 0.5);
+    }
+  }
+  ry += lh + 8;
+  const sw = (rw - 8) / 3;
+  [["white", 0], ["random", 2], ["black", 1]].forEach(([lab, v], i) => {
+    if (button("side" + v, rx + i * (sw + 4), ry, sw, lh, lab, lobbySide === v, 12)) {
+      lobbySide = v;
+      play(SFX_TICK, 0.5);
+    }
+  });
+  ry += lh + 12;
+  const here = [...having("fan")].length;
+  box("lobbyHere", `${at(rx, ry, rw, 34)} font:400 12.5px ${SANS}; line-height:1.35; color:${mySeek ? PLUM : BROWN}; overflow:hidden;`, mySeek ? `waiting for someone to tap ${CLOCKS[mySeek.seek.tc] ? CLOCKS[mySeek.seek.tc][0] / 60 + "+" + CLOCKS[mySeek.seek.tc][1] : "∞"}. tap it again to cancel` : here > 1 ? `${here} players here: tap a time to play one of them` : "nobody else here yet: invite a friend, or play the computer");
+  ry += 38;
+  if (ry + 30 <= y + h) {
+    if (button("invite", rx, ry, rw, 30, "invite a friend", false, 12)) {
+      try {
+        open("spawn:invite");
+      } catch (e) {}
+    }
+  } else
+    box("b_invite", "display:none;");
+}
+function lobbyAside() {
+  const x = L.barX, w = L.bx + L.sq * 8 - L.barX, y0 = L.by + L.sq * 8 + GUT + 14, bottom = canvas.height - 14;
+  box("asideHead", `${at(x, y0, w, 20)} font:500 11px ${SANS}; text-transform:uppercase; letter-spacing:.08em; color:${BROWN}; pointer-events:none;`, "online here");
+  const names = [...having("fan")].map((t) => t.player?.name).filter(Boolean).slice(0, Math.max(0, Math.floor((bottom - y0 - 24) / 24)));
+  for (let i = 0;i < 8; i++)
+    box("aside" + i, i < names.length ? `${at(x, y0 + 24 + i * 24, w, 22)} display:flex; align-items:center; gap:8px; font:400 14px ${SANS}; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;` : "display:none;", i < names.length ? `<span style="color:${GREEN}">●</span>` && `● ${names[i]}${t0(names[i])}` : "");
+}
+const t0 = (n) => n === me?.name ? " (you)" : "";
+let mySeek = null, online = null;
+function seekOrJoin(ci) {
+  play(SFX_TICK, 0.5);
+  if (mySeek?.seek?.tc === ci) {
+    destroy(mySeek);
+    mySeek = null;
+    return;
+  }
+  const other = [...having("seek")].find((q) => q.seek.tc === ci && q.seek.by && q.seek.by !== me);
+  if (other) {
+    const want = other.seek.side, side = want === 0 ? 1 : want === 1 ? 0 : lobbySide !== 2 ? lobbySide : Date.now() & 1;
+    joinGame(other.seek.id, side, ci);
+    return;
+  }
+  if (mySeek)
+    destroy(mySeek);
+  let h = Date.now() >>> 0;
+  for (const ch of me?.name || "")
+    h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  mySeek = spawn({ seek: { id: h || 1, tc: ci, side: lobbySide, by: me } });
+}
+function joinGame(game, side, tc) {
+  if (mySeek) {
+    destroy(mySeek);
+    mySeek = null;
+  }
+  clockAt = tc;
+  friend = false;
+  branches = [];
+  reset();
+  setMode("play");
+  engineSide = -1;
+  youSide = side;
+  flipped = side === 1;
+  hintsLeft = 0;
+  const c = CLOCKS[tc];
+  online = { game, side, tc, opp: null, since: clock(), remote: false, result: "", mine: spawn({ seat: { game, side, tc, who: me, n: 0, left: c ? c[0] : 0, at: 0, over: 0 } }) };
+  noteUntil = 0;
+  say(`you play ${side ? "black" : "white"}${c ? `, ${c[0] / 60}+${c[1]}` : ""}`, 4);
+  play(SFX_MOVE, 0.6);
+}
+function leaveOnline() {
+  if (!online)
+    return;
+  if (online.mine?.seat !== undefined) {
+    if (!ended() && online.opp)
+      online.mine.seat.over = 1;
+    destroy(online.mine);
+  }
+  online = null;
+  clocks = null;
+}
+function onlineStep() {
+  for (const q of having("seek"))
+    if (!q.seek.by)
+      destroy(q);
+  if (mySeek && mySeek.seek === undefined)
+    mySeek = null;
+  if (mySeek) {
+    for (const t of having("seat"))
+      if (t.seat.game === mySeek.seek.id && t.seat.who && t.seat.who !== me) {
+        joinGame(t.seat.game, t.seat.side ^ 1, mySeek.seek.tc);
+        break;
+      }
+  }
+  if (!online)
+    return;
+  const S = online;
+  if (mode !== "play") {
+    leaveOnline();
+    return;
+  }
+  if (!S.opp || S.opp.seat === undefined)
+    S.opp = [...having("seat")].find((t) => t.seat.game === S.game && t.seat.who !== me) || (S.opp && S.opp.seat === undefined ? S.opp : null);
+  const mine = S.mine.seat;
+  if (!S.opp) {
+    if (clock() - S.since > 8000) {
+      leaveOnline();
+      setMode("lobby");
+      say("that seat was taken. pick a time again", 5);
+    }
+    return;
+  }
+  const gone = S.opp.seat === undefined || !S.opp.seat.who, opp = gone ? null : S.opp.seat;
+  const white = S.side ? opp : mine, black = S.side ? mine : opp, c = CLOCKS[S.tc];
+  if (opp) {
+    let oppIn = 0;
+    for (let i = 0;i < line.length; i++)
+      if (i % 2 === (S.side ^ 1))
+        oppIn++;
+    if (opp.n > oppIn && !S.result && pos.side !== S.side) {
+      if (cursor !== line.length)
+        goto(line.length);
+      const m = opp.moves[oppIn];
+      S.remote = true;
+      playMove(m);
+      S.remote = false;
+      if (line.length && line.at(-1).m !== m)
+        say("the opponent's move didn't fit this board", 5);
+    }
+  }
+  const total = (white?.n || 0) + (black?.n || 0), lastAt = Math.max(white?.at || 0, black?.at || 0), toMove = total % 2;
+  const live = (sd) => {
+    const st = sd ? black : white;
+    if (!c)
+      return 0;
+    const left = st && st.n ? st.left : c[0];
+    return total > 0 && toMove === sd && !S.result ? left - (time.now - lastAt) : left;
+  };
+  let myIn = 0, lastMine = -1;
+  for (let i = 0;i < line.length; i++)
+    if (i % 2 === S.side) {
+      myIn++;
+      lastMine = i;
+    }
+  if (myIn > mine.n && mine.n < 300) {
+    mine.moves[mine.n] = line[lastMine].m;
+    mine.left = c ? Math.max(0, live(S.side)) + c[1] : 0;
+    mine.at = time.now;
+    mine.n = mine.n + 1;
+  }
+  clocks = c ? { t: [live(0), live(1)], inc: c[1], last: clock(), flag: !!S.result } : null;
+  if (!S.result && !pos.outcome()) {
+    const mineName = S.side ? "black" : "white", theirs = S.side ? "white" : "black";
+    let r = "";
+    if (gone)
+      r = `your opponent left: ${mineName} wins`;
+    else if (mine.over === 1)
+      r = `${mineName} resigns: ${theirs} wins`;
+    else if (opp.over === 1)
+      r = `${theirs} resigns: ${mineName} wins`;
+    else if (mine.over === 3 && opp.over >= 2 || opp.over === 3 && mine.over >= 2)
+      r = "draw agreed";
+    else if (c && total > 0 && live(toMove) <= 0)
+      r = `${toMove ? "black" : "white"} ran out of time: ${toMove ? "white" : "black"} wins`;
+    if (r) {
+      S.result = r;
+      playOver = r;
+      play(SFX_END, 0.7);
+      say(r, 8);
+    }
+  }
+  const end = pos.outcome() || S.result;
+  if (end && !S.scored) {
+    S.scored = true;
+    const won = new RegExp(`${S.side ? "black" : "white"} wins`).test(end);
+    if (won) {
+      earn("online_win");
+      moment(/checkmate/.test(end) ? `checkmated ${opp?.who?.name || "my opponent"}` : `beat ${opp?.who?.name || "my opponent"}`, 10, 3);
+    }
+  }
 }
 function learnHome(x, y, w, h, small) {
   const nx = nextSkill(), n = SKILLS.length, foot = insight ? 40 : 24, two = (h - foot) / n < (w > 360 ? 34 : 22), per = two ? Math.ceil(n / 2) : n;

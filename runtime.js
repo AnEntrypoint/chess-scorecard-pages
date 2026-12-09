@@ -43,6 +43,7 @@ function makeBox(spec) {
     get text() { return spec.textInput ? el.value : el.textContent; },
     set text(value) { if (spec.textInput) el.value = value; else el.textContent = value; },
   };
+  for (const key of Object.keys(spec)) if (!["style", "text", "press", "textInput"].includes(key)) box[key] = spec[key];
   if (spec.press) box.press = { get pressed() { return pressed.has(el); }, held: false, released: false };
   if (spec.textInput) box.textInput = { get focused() { return document.activeElement === el; } };
   if (spec.text !== undefined) box.text = spec.text;
@@ -53,6 +54,7 @@ function makeBox(spec) {
 globalThis.spawn = (spec) => makeBox(spec);
 globalThis.on = (name, fn) => { if (name === "frame") callbacks.push(fn); };
 globalThis.having = () => [];
+globalThis.destroy = () => {};
 globalThis.me = null;
 globalThis.canvas = canvas;
 globalThis.pointer = pointer;
