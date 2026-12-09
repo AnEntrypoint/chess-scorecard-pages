@@ -1,8 +1,10 @@
 import { Position, Searcher, START, MATE, scoreText, mFrom, mTo, mPromo, sqName } from "./chess/engine.js";
 import { sound } from "lib/sound";
 import { BOOK } from "./chess/openings.js";
-const PAPER = "#f3ead3", RULE = "#d8cfe3", INK = "#4b3b78", INK_SOFT = "rgba(75,59,120,.55)", TURMERIC = "#d39a14", PENCIL = "#c2412d", BROWN = "#6e5a3c";
-const LIGHT = "#efe3c4", DARK = "#8d7aac";
+const PAPER = "#f6f1e5", RULE = "#ddd3c0", INK = "#2b2521", INK_SOFT = "rgba(43,37,33,.45)", TURMERIC = "#c99a2e", PENCIL = "#b3402f", BROWN = "#5e5246", PLUM = "#6e2a57", GREEN = "#3f6b3a", ORANGE = "#b4561f";
+const LIGHT = "#eee6cf", DARK = "#7e9373", WALNUT = "#7a5133";
+const SANS = `"cdn/value.29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031.ttf", system-ui, sans-serif`;
+const SANS_ITALIC = `"cdn/value.acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6.ttf", system-ui, sans-serif`;
 const PIECES = "cdn/value.5e82dc23c41055c670fe5707afe7edf622710322d7f263c3bb938fd74f6565e9.png";
 const SFX_MOVE = "cdn/sfx-wooden-chess-piece-set-down-on-a-wooden-board.mp3";
 const SFX_TAKE = "cdn/sfx-wooden-chess-piece-knocks-another-off-the-board-capture.mp3";
@@ -24,18 +26,48 @@ let note = "", noteUntil = 0;
 let mode = "learn", strength = 3, peek = false, guess = null, drill = -1, puzzles = [], puzzleAt = -1;
 const MODES = [["learn", "learn"], ["lessons", "ideas"], ["analyze", "analyze"], ["play", "play"], ["openings", "openings"], ["guess", "guess"], ["puzzles", "puzzles"], ["endgame", "endgames"], ["vision", "vision"], ["blind", "blindfold"], ["setup", "setup"], ["judge", "judge it"]];
 let branches = [], judge = null;
-let muted = false, setup = null;
+let muted = false, setup = null, more = false;
+const MODE_TIPS = { learn: "your contents page: every skill, your progress, what to do next", lessons: "ten tactics and endgame ideas, one position each to solve", analyze: "any position or game: the engine reads it and grades every move", play: "a game against the engine at five strengths, with clocks", openings: "drill 30 named opening lines until they're automatic", guess: "paste a master's game and guess each of their moves", puzzles: "your own mistakes, back as puzzles to fix", endgame: "six key endings to win or hold against the engine", vision: "tap the named square: learn the board's coordinates", blind: "play with the pieces hidden, to train calculation", setup: "place pieces to build any position", judge: "say who stands better, then see the engine's verdict" };
+const TAB_GROUPS = [["start", ["learn", "analyze", "setup"]], ["drills", ["lessons", "openings", "puzzles", "endgame", "vision"]], ["games", ["play", "blind", "guess", "judge"]]];
+const PIECE_LETTER = { N: "knight", B: "bishop", R: "rook", Q: "queen", K: "king" };
+function sanWords(san) {
+  if (!san)
+    return "";
+  const tail = /#$/.test(san) ? ", checkmate" : /\+$/.test(san) ? ", check" : "", m = san.replace(/[+#!?]/g, "");
+  if (m === "O-O")
+    return "castles kingside" + tail;
+  if (m === "O-O-O")
+    return "castles queenside" + tail;
+  const who = PIECE_LETTER[m[0]] || "pawn", to = (m.match(/[a-h][1-8](?=(=[QRBN])?$)/) || [""])[0], pr = m.match(/=([QRBN])/);
+  return `${who} ${/x/.test(m) ? "takes on" : "to"} ${to}${pr ? `, promotes to a ${PIECE_LETTER[pr[1]]}` : ""}${tail}`;
+}
+const CONTROL_TIPS = { undo: "one move back (← key, or the wheel)", redo: "one move forward (→ key)", flip: "turn the board around (f)", new: "start a fresh game", hints: "hint mode: the engine keeps its answer till you ask for it", more: "engine settings, copy and sound", engine: "let the engine play a side here", lines: "how many candidate moves the engine shows", eval: "hide the engine entirely, to think on your own", queen: "promote straight to a queen, or choose each time", fen: "copy this position as FEN, chess's one-line position code", pgn: "copy the game as PGN, the standard game record", mute: "sound on or off", threats: "an orange arrow shows what your opponent would play if it were their move", branch: "go back to the line you left", strength: "how hard the engine plays", tc: "the time control: minutes + seconds added per move", side: "which colour you play", bside: "which colour you drill", bnext: "a different opening", peek: "show the pieces for a moment", slip: "jump to the next mistake or blunder" };
+const GRADE_TIPS = { best: "the engine's own choice", good: "close to best: lost under half a pawn", inaccuracy: "lost a little: up to about a pawn", mistake: "lost a lot: up to two and a half pawns", blunder: "a game-changing loss", "…": "still being graded" };
+const EVAL_TIP = "the score, in pawns: + means white is better, − black. 1.00 is about a pawn up; past ±2 is usually winning. M3: mate in 3";
+let tips = [];
+const tip = (x, y, w, h, text) => {
+  if (!pointer.touch && text)
+    tips.push([x, y, w, h, text]);
+};
+function drawTip() {
+  const hit = tips.findLast(([x, y, w, h]) => pointer.x >= x && pointer.x < x + w && pointer.y >= y && pointer.y < y + h);
+  tips = [];
+  if (!hit || pointer.down)
+    return;
+  const text = hit[4], w = Math.min(300, text.length * 6.6 + 22), x = Math.min(canvas.width - w - 8, pointer.x + 14), y = Math.min(canvas.height - 64, pointer.y + 18);
+  box("tip", `${at(x, y, w, 0)} height:auto; padding:7px 10px; background:${INK}; color:${PAPER}; font:400 12.5px ${SANS}; line-height:1.35; border-radius:3px; pointer-events:none; z-index:50;`, text);
+}
 const stats = { lessons: new Set, puzzles: 0, puzzleTries: 0, vision: 0, openings: new Set, openMiss: 0, endgames: new Set, judge: [0, 0], guess: [0, 0], blind: 0, best: 0, played: 0 };
 const SKILLS = [
-  { k: "lessons", cell: 1, name: "Ideas", what: "ten ideas every player uses, each a position to solve", prog: () => [stats.lessons.size, 10, `${stats.lessons.size} of 10 learned`] },
-  { k: "openings", cell: 0, name: "Openings", what: "drill 30 book lines until they're automatic", prog: () => [stats.openings.size, 30, `${stats.openings.size} of 30 lines`] },
-  { k: "puzzles", cell: 2, name: "Tactics", what: "your own mistakes, back as puzzles", prog: () => [stats.puzzles, 10, stats.puzzleTries ? `${stats.puzzles} solved of ${stats.puzzleTries}` : "needs a game"] },
-  { k: "endgame", cell: 5, name: "Endgames", what: "six endings every player must win or hold", prog: () => [stats.endgames.size, 6, `${stats.endgames.size} of 6 mastered`] },
-  { k: "vision", cell: 4, name: "Board vision", what: "name a square, find it, 30 seconds", prog: () => [stats.vision, 25, stats.vision ? `best ${stats.vision} squares` : "not tried yet"] },
+  { k: "lessons", cell: 1, name: "Ideas", what: "ten ideas, each a position to solve", prog: () => [stats.lessons.size, 10, `${stats.lessons.size} of 10 learned`] },
+  { k: "openings", cell: 0, name: "Openings", what: "30 book lines, until automatic", prog: () => [stats.openings.size, 30, `${stats.openings.size} of 30 lines`] },
+  { k: "puzzles", cell: 2, name: "Tactics", what: "your own slips, back as puzzles", prog: () => [stats.puzzles, 10, stats.puzzleTries ? `${stats.puzzles} solved of ${stats.puzzleTries}` : "needs a game"] },
+  { k: "endgame", cell: 5, name: "Endgames", what: "six endings to win or hold", prog: () => [stats.endgames.size, 6, `${stats.endgames.size} of 6 mastered`] },
+  { k: "vision", cell: 4, name: "Board vision", what: "find the named square, fast", prog: () => [stats.vision, 25, stats.vision ? `best ${stats.vision} squares` : "not tried yet"] },
   { k: "blind", cell: 3, name: "Calculation", what: "play with the pieces hidden", prog: () => [stats.blind, 40, `${stats.blind} blind moves`] },
-  { k: "judge", cell: 8, name: "Evaluation", what: "call who's better before the engine does", prog: () => [stats.judge[0], 15, stats.judge[1] ? `${stats.judge[0]} of ${stats.judge[1]} right` : "not tried yet"] },
-  { k: "guess", cell: 10, name: "Master games", what: "paste a game, guess every move", prog: () => [stats.guess[0], 20, stats.guess[1] ? `${stats.guess[0]} of ${stats.guess[1]} guessed` : "needs a PGN"] },
-  { k: "play", cell: 11, name: "Play & review", what: "play the engine, then review every move", prog: () => [stats.best, 40, stats.played ? `${stats.best} best moves of ${stats.played}` : "no games yet"] }
+  { k: "judge", cell: 8, name: "Evaluation", what: "call who's better, then check", prog: () => [stats.judge[0], 15, stats.judge[1] ? `${stats.judge[0]} of ${stats.judge[1]} right` : "not tried yet"] },
+  { k: "guess", cell: 10, name: "Master games", what: "guess a master's every move", prog: () => [stats.guess[0], 20, stats.guess[1] ? `${stats.guess[0]} of ${stats.guess[1]} guessed` : "needs a PGN"] },
+  { k: "play", cell: 11, name: "Play & review", what: "play the engine, then review", prog: () => [stats.best, 40, stats.played ? `${stats.best} best moves of ${stats.played}` : "no games yet"] }
 ];
 const nextSkill = () => SKILLS.map((sk) => {
   const [a, b] = sk.prog();
@@ -80,7 +112,7 @@ function openLesson(i) {
 }
 const STRENGTHS = [null, { depth: 1, slack: 300, name: "beginner" }, { depth: 2, slack: 140, name: "casual" }, { depth: 4, slack: 60, name: "club" }, { depth: 6, slack: 20, name: "strong" }, { depth: 99, slack: 0, name: "max" }];
 let retry = null;
-let hints = false, hintPly = -1, multi = 3;
+let hints = false, hintPly = -1, nudgePly = -1, multi = 3, evalOff = false, autoQueen = false, animKey = "", animAt = 0, animSkip = false;
 const searcher = new Searcher;
 let job = { ply: -1, key: "", began: 0 };
 const say = (text, seconds = 3) => {
@@ -260,6 +292,11 @@ function playMove(m) {
   }
   play(end ? SFX_END : /[+#]/.test(san) ? SFX_CHECK : took ? SFX_TAKE : SFX_MOVE, end ? 0.6 : 0.9);
   engineSince = clock();
+  if (mode === "play" && strength <= 2 && !end && engineSide === pos.side) {
+    const mine = pos.side ^ 1, h = hanging(pos).filter((q) => pos.b[q] >> 3 === mine && (pos.b[q] & 7) > 1);
+    if (h.length)
+      say(`careful: your ${NAMES[pos.b[h[0]] & 7]} on ${sqName(h[0])} has no guard. press back to take it back.`, 5);
+  }
 }
 function enter(text) {
   const t = (text || "").trim();
@@ -475,14 +512,17 @@ function nextJudge() {
   hints = true;
   hintPly = -1;
   marks = [];
+  judge.pending = null;
   say("who stands better? answer, then the engine shows its eval", 4);
 }
 function judgeAnswer(k) {
   const e = evals[cursor];
-  if (!e || e.depth < 7 || !e.lines.length) {
-    say("let it think a moment longer…", 2);
+  if (!e || e.depth < 6 || !e.lines.length) {
+    judge.pending = k;
+    say("your call is in. the engine is checking…", 3);
     return;
   }
+  judge.pending = null;
   const w = whiteScore(cursor, e.lines[0].score), truth = w > 70 ? "jw" : w < -70 ? "jb" : "je";
   judge.tries++;
   stats.judge[1]++;
@@ -679,7 +719,7 @@ const GRADES = {
   best: { word: "best", color: INK, diamond: `background:${INK}; border:1.5px solid ${INK};` },
   good: { word: "good", color: BROWN, diamond: `background:${TURMERIC}; border:1.5px solid ${BROWN};` },
   inaccuracy: { word: "inaccuracy", color: "#a87708", diamond: `background:transparent; border:1.8px solid ${TURMERIC};` },
-  mistake: { word: "mistake", color: "#b4561f", diamond: `background:transparent; border:1.8px solid ${PENCIL};` },
+  mistake: { word: "mistake", color: ORANGE, diamond: `background:transparent; border:1.8px solid ${PENCIL};` },
   blunder: { word: "blunder", color: PENCIL, diamond: `background:${PENCIL}; border:1.5px solid ${PENCIL};` },
   pending: { word: "…", color: INK_SOFT, diamond: `background:transparent; border:1px dashed ${INK_SOFT};` }
 };
@@ -840,43 +880,45 @@ function verdictOf(w) {
   return `${side} is winning`;
 }
 function bottomLine(e, end) {
-  const top = e?.lines?.[0], veiled = hints && hintPly !== cursor, mover = pos.side ? "black" : "white";
+  const top = e?.lines?.[0], mover = pos.side ? "black" : "white", L2 = (head, sub = "", color = INK) => ({ head, sub, color });
   if (end)
-    return { text: `game over: ${end}.`, color: INK };
+    return L2("game over", end);
   if (mode === "lessons") {
     const l = LESSONS[lesson];
-    return line.length ? { text: `${l.name}: solved. press next idea.`, color: "#2e7d48" } : { text: `${l.name}: ${l.idea} ${pos.side ? "black" : "white"} to play.`, color: INK };
+    return line.length ? L2(`${l.name}: solved`, "press next idea.", GREEN) : L2(l.name, `${l.idea} ${mover} to play.`);
   }
   if (mode === "learn") {
     const nx = nextSkill();
-    return { text: `next up: ${nx.name.toLowerCase()}. ${nx.what}.`, color: INK };
+    return L2(`next up: ${nx.name.toLowerCase()}`, `${nx.what}.`);
   }
   if (mode === "vision" && vision)
-    return { text: vision.running ? `tap ${sqName(vision.target)}. ${vision.hits} found so far.` : `${vision.hits} squares in 30 s. best ${vision.best}.`, color: PENCIL };
+    return vision.running ? L2(`tap ${sqName(vision.target)}`, `${vision.hits} found so far.`, PLUM) : L2(`${vision.hits} squares in 30 s`, `best ${vision.best}.`, PLUM);
   if (mode === "setup")
-    return { text: "place the pieces, then press analyze this.", color: INK };
+    return L2("set up a position", "place the pieces, then press analyze this.");
   if (mode === "judge")
-    return { text: "who stands better? call it before the engine does.", color: INK };
+    return L2("who stands better?", "call it before the engine does.");
   if (retry && !retry.solved)
-    return { text: `puzzle: find ${mover}'s best move.`, color: PENCIL };
+    return L2("puzzle", `find ${mover}'s best move.`, PLUM);
   if (mode === "openings" && book)
-    return { text: pos.side === book.side ? `your move in the ${BOOK[book.i][0]}: play the book move.` : `${BOOK[book.i][0]}: the book replies…`, color: INK };
+    return pos.side === book.side ? L2(BOOK[book.i][0], "your move: play the book move.") : L2(BOOK[book.i][0], "the book replies…");
   if (mode === "guess" && guess)
-    return { text: `guess ${guess.side ? "black" : "white"}'s next move from the game.`, color: INK };
+    return L2("guess the move", `${guess.side ? "black" : "white"}'s next move from the game.`);
   if (mode === "play" && engineSide === pos.side)
-    return { text: "the engine is thinking…", color: BROWN };
-  if (cursor > 0 && !veiled) {
+    return L2("the engine is thinking…", "", BROWN);
+  if (cursor > 0 && !veiled()) {
     const g = grade(cursor - 1);
     if ((g.g === GRADES.mistake || g.g === GRADES.blunder) && g.best)
-      return { text: `${line[cursor - 1].san} was a ${g.g.word}. ${g.best.san} was the move. press retry ↺`, color: PENCIL };
+      return L2(`${line[cursor - 1].san} was a ${g.g.word}`, `${g.best.san} (${sanWords(g.best.san)}) was the move. press retry it.`, PENCIL);
   }
   if (!top)
-    return { text: "the engine is reading the position…", color: BROWN };
-  if (veiled)
-    return { text: `${mover} to move. find it yourself, or press show hint.`, color: INK };
+    return L2("reading the position…", "", BROWN);
+  if (veiled())
+    return L2(`${mover} to move`, "find it yourself, or press show hint.");
   const w = whiteScore(cursor, top.score);
-  return { text: `play ${top.san}. ${verdictOf(w)} (${scoreText(w)}).`, color: PENCIL };
+  return L2(`play ${top.san}`, `${sanWords(top.san)}. ${verdictOf(w)} (${scoreText(w)}).`, PLUM);
 }
+const veiled = () => (hints || evalOff) && hintPly !== cursor;
+const scoreVeiled = () => veiled() && (mode !== "analyze" || evalOff);
 const whiteScore = (ply, s) => {
   const p0 = new Position(startFen).side;
   return (p0 + ply) % 2 === 0 ? s : -s;
@@ -916,8 +958,8 @@ function hideRest() {
 }
 const at = (x, y, w, h) => `position:absolute; left:${Math.round(x)}px; top:${Math.round(y)}px; width:${Math.round(w)}px; height:${Math.round(h)}px;`;
 function button(key, x, y, w, h, label, on = false, size = 13, solid = false) {
-  const look = solid ? `color:${PAPER}; background:${INK}; border:1px solid ${INK}; &:hover { background:#3a2d60 } &:active { background:${PENCIL}; border-color:${PENCIL} }` : `color:${on ? INK : BROWN}; font-weight:${on ? 700 : 400}; border-bottom:${on ? 2 : 1}px solid ${on ? PENCIL : "rgba(110,90,60,.3)"}; &:hover { color:${INK}; border-bottom-color:${TURMERIC} } &:active { color:${PENCIL} }`;
-  const b = box(key, `${at(x, y, w, h)} display:flex; align-items:center; justify-content:${solid ? "center" : "flex-start"}; font:400 ${size + 1}px serif; ${look} white-space:nowrap; overflow:hidden;`, label, { press: true });
+  const look = solid ? `color:${PAPER}; background:${INK}; border:1px solid ${INK}; &:hover { background:${PLUM}; border-color:${PLUM} } &:active { background:#4a1c3a }` : `color:${on ? PLUM : INK}; font-weight:${on ? 600 : 400}; border-bottom:${on ? 2 : 1}px solid ${on ? PLUM : "rgba(43,37,33,.22)"}; &:hover { color:${PLUM}; border-bottom-color:${PLUM} } &:active { color:${PLUM} }`;
+  const b = box(key, `${at(x, y, w, h)} display:flex; align-items:center; justify-content:${solid ? "center" : "flex-start"}; font:400 ${size + 1}px ${SANS}; ${look} white-space:nowrap; overflow:hidden;`, label, { press: true });
   return b.press.pressed;
 }
 let L = null;
@@ -942,7 +984,7 @@ function layout() {
   if (wide) {
     const sq = Math.floor(Math.min(H - 2 * pad - GUT, (W - pad * 3 - bar - 8 - GUT) * 0.6) / 8);
     const bx = x0 + pad + bar + 8 + GUT, by = y0 + Math.max(pad, (H - sq * 8 - GUT) / 2);
-    const px = bx + sq * 8 + 22;
+    const px = bx + sq * 8 + 40;
     return { wide, sq, bx, by, bar, barX: x0 + pad, px, py: y0 + pad, pw: x0 + W - pad - px, ph: H - 2 * pad, title: null };
   }
   const title = { x: x0 + pad, y: y0 + 8, w: W - 2 * pad };
@@ -1011,6 +1053,8 @@ function frame() {
     judge.next = 0;
     nextJudge();
   }
+  if (mode === "judge" && judge?.pending && evals[cursor]?.depth >= 6)
+    judgeAnswer(judge.pending);
   engineWork();
   engineMoves();
   guessMoves();
@@ -1018,8 +1062,8 @@ function frame() {
   threatWork();
   L = layout();
   const { sq, bx, by } = L, end = pos.outcome();
-  box("paper", `position:absolute; left:0; top:0; width:100%; height:100%; background-color:${PAPER}; background-image:repeating-linear-gradient(180deg, transparent 0px, transparent 25px, ${RULE} 25px, ${RULE} 26px), url("cdn/texture-cream-cotton-writing-paper-with-faint-fibers.png"); background-size:auto, 512px 512px;`);
-  box("margin", `${at(L.px - 10, 0, 2, canvas.height)} background:rgba(194,65,45,.35);` + (L.wide ? "" : "display:none;"));
+  box("paper", `position:absolute; left:0; top:0; width:100%; height:100%; background-color:${PAPER};`);
+  box("margin", `${at(L.px - 18, 0, 1, canvas.height)} background:${RULE};` + (L.wide ? "" : "display:none;"));
   const down = !!pointer.down, s = squareAt(pointer.x, pointer.y);
   if (!promo) {
     if (down && !wasDown && mode === "setup" && setup) {
@@ -1053,8 +1097,10 @@ function frame() {
     }
     if (!down && wasDown && dragging) {
       dragging = false;
-      if (s >= 0 && s !== dragFrom && targets(dragFrom).includes(s))
+      if (s >= 0 && s !== dragFrom && targets(dragFrom).includes(s)) {
+        animSkip = true;
         tryMove(dragFrom, s);
+      }
     }
   }
   wasDown = down;
@@ -1075,18 +1121,27 @@ function frame() {
     marks = [];
   wasDown2 = down;
   const e = evals[cursor], top = e?.lines[0];
-  let ws = top && !(hints && hintPly !== cursor && mode !== "analyze") ? whiteScore(cursor, top.score) : 0;
+  let ws = top && !scoreVeiled() ? whiteScore(cursor, top.score) : 0;
   if (end)
     ws = /white wins/.test(end) ? MATE : /black wins/.test(end) ? -MATE : 0;
   const share = Math.abs(ws) > MATE - 300 ? ws > 0 ? 1 : 0 : 1 / (1 + Math.exp(-ws / 260));
   const H8 = sq * 8, whiteH = H8 * share;
-  box("bar", `${at(L.barX, by, L.bar, H8)} background:#3d3159; border:1px solid ${INK};`);
-  box("barWhite", `${at(L.barX, flipped ? by : by + H8 - whiteH, L.bar, whiteH)} background:#faf4e4; transition: height .5s, top .5s;`);
+  box("bar", `${at(L.barX, by, L.bar, H8)} background:#4b3d47;`);
+  tip(L.barX - 6, by, L.bar + 12, H8, EVAL_TIP);
+  box("barWhite", `${at(L.barX, flipped ? by : by + H8 - whiteH, L.bar, whiteH)} background:#ece4d0; transition: height .5s, top .5s;`);
   for (let k = 1;k < 8; k++)
     box("barTick" + k, `${at(L.barX - (k === 4 ? 5 : 3), by + H8 * k / 8, k === 4 ? 5 : 3, 1)} background:${INK}; opacity:${k === 4 ? 1 : 0.5};`);
-  box("barMid", `${at(L.barX, by + H8 / 2, L.bar, 1)} background:${TURMERIC};`);
+  box("barMid", `${at(L.barX, by + H8 / 2, L.bar, 1)} background:${BROWN};`);
+  box("barNum", `${at(L.barX - 10, by + H8 + 6, L.bar + 20, 14)} font:500 11px ${SANS}; color:${BROWN}; text-align:center; white-space:nowrap; pointer-events:none;` + (top && !scoreVeiled() && mode !== "learn" ? "" : "display:none;"), end ? "" : top ? scoreText(ws).replace(/^\+?/, (m) => m) : "");
   const last = cursor > 0 ? line[cursor - 1].m : 0, legalTo = selected >= 0 ? targets(selected) : [];
   const checked = pos.inCheck() ? pos.king[pos.side] : -1;
+  const ak = cursor + ":" + last;
+  if (ak !== animKey) {
+    animKey = ak;
+    animAt = animSkip ? 0 : clock();
+    animSkip = false;
+  }
+  const slide = last && animAt ? Math.min(1, (clock() - animAt) / 140) : 1, ease = 1 - (1 - slide) ** 3;
   if (hangKey !== pos.fen()) {
     hangKey = pos.fen();
     hang = end ? [] : hanging(pos);
@@ -1096,24 +1151,34 @@ function frame() {
       const sqi = r * 16 + f, [x, y] = squareXY(sqi), dark = (r + f) % 2 === 0;
       let bg = dark ? DARK : LIGHT, extra = "";
       if (last && (sqi === mFrom(last) || sqi === mTo(last)))
-        extra += `box-shadow: inset 0 0 0 ${sq}px rgba(211,154,20,${dark ? 0.42 : 0.34});`;
+        extra += `box-shadow: inset 0 0 0 ${sq}px rgba(246,228,118,${dark ? 0.55 : 0.5});`;
       if (sqi === selected)
-        extra += `box-shadow: inset 0 0 0 ${sq}px rgba(211,154,20,.6);`;
+        extra += `box-shadow: inset 0 0 0 ${sq}px rgba(246,214,90,.68);`;
       if (sqi === checked)
-        extra += `background-image:radial-gradient(circle, rgba(194,65,45,.95) 0%, rgba(194,65,45,.55) 45%, rgba(194,65,45,0) 72%);`;
+        extra += `background-image:radial-gradient(circle, rgba(168,36,72,.9) 0%, rgba(168,36,72,.5) 42%, rgba(168,36,72,0) 70%); box-shadow:inset 0 0 0 2px rgba(122,30,64,.7);`;
       if (legalTo.includes(sqi))
         extra += pos.b[sqi] || pos.ep === sqi && (pos.b[selected] & 7) === 1 ? `box-shadow: inset 0 0 0 ${Math.max(2, sq * 0.05)}px rgba(43,34,54,.6);` : `background-image:radial-gradient(circle, rgba(43,34,54,.5) 0%, rgba(43,34,54,.5) 12%, rgba(43,34,54,0) 13.5%);`;
       if (mode === "analyze" && hang.includes(sqi))
         extra += `box-shadow: inset 0 0 0 ${Math.max(2, sq * 0.04)}px rgba(194,65,45,.8);`;
       box("sq" + sqi, `${at(x, y, sq, sq)} background-color:${bg}; ${extra} pointer-events:none;`);
       const p = mode === "setup" && setup ? setup.b[sqi] : pos.b[sqi], hidden = dragging && sqi === dragFrom && down;
-      pieceBoxes("p" + sqi, mode === "blind" && !peek || mode === "vision" ? 0 : p, x, y, sq, hidden ? 0.25 : 1);
+      let px0 = x, py0 = y;
+      if (ease < 1 && sqi === mTo(last)) {
+        const [fx, fy] = squareXY(mFrom(last));
+        px0 = fx + (x - fx) * ease;
+        py0 = fy + (y - fy) * ease;
+      }
+      if (!(ease < 1 && sqi === mTo(last)))
+        pieceBoxes("p" + sqi, mode === "blind" && !peek || mode === "vision" ? 0 : p, x, y, sq, hidden ? 0.25 : 1);
+      else
+        pieceBoxes("p" + sqi, mode === "blind" && !peek || mode === "vision" ? 0 : p, px0, py0, sq, 1);
     }
-  const coord = `font:italic ${Math.max(10, Math.min(14, sq * 0.18))}px serif; color:${BROWN}; display:flex; align-items:center; justify-content:center; pointer-events:none;`;
+  const fw = Math.max(5, Math.round(sq * 0.11));
+  const coord = `font:italic ${Math.max(10, Math.min(14, sq * 0.18))}px ${SANS_ITALIC}; color:${BROWN}; display:flex; align-items:center; justify-content:center; pointer-events:none;`;
   for (let i = 0;i < 8 && mode !== "vision"; i++) {
     const f = flipped ? 7 - i : i, rr = flipped ? i : 7 - i;
-    box("file" + i, `${at(bx + i * sq, by + H8 + 5, sq, GUT - 2)} ${coord}`, "abcdefgh"[f]);
-    box("rank" + i, `${at(bx - GUT - 5, by + i * sq, GUT, sq)} ${coord}`, String(rr + 1));
+    box("file" + i, `${at(bx + i * sq, by + H8 + fw + 3, sq, GUT - 2)} ${coord}`, "abcdefgh"[f]);
+    box("rank" + i, `${at(bx - GUT - fw - 2, by + i * sq, GUT, sq)} ${coord}`, String(rr + 1));
   }
   if (mode === "vision" && vision) {
     if (vision.running && clock() > vision.ends) {
@@ -1124,30 +1189,44 @@ function frame() {
       say(`time! ${vision.hits} found, ${vision.misses} missed`, 8);
     }
     const left = Math.max(0, Math.ceil((vision.ends - clock()) / 1000));
-    box("visionTarget", `${at(bx, by + H8 / 2 - sq, H8, sq * 2)} display:flex; align-items:center; justify-content:center; font:700 ${sq * 1.5}px serif; color:rgba(194,65,45,.85); text-shadow:0 2px 0 ${PAPER}; pointer-events:none;`, vision.running ? sqName(vision.target) : `${vision.hits}`);
-    box("visionClock", `${at(bx, by + H8 / 2 + sq, H8, sq * 0.6)} display:flex; justify-content:center; font:700 ${sq * 0.35}px serif; color:${INK}; pointer-events:none;`, vision.running ? `${left}s · ${vision.hits} found` : `best ${vision.best}. press again in the row`);
+    box("visionTarget", `${at(bx, by + H8 / 2 - sq, H8, sq * 2)} display:flex; align-items:center; justify-content:center; font:700 ${sq * 1.5}px ${SANS}; color:rgba(110,42,87,.88); text-shadow:0 2px 0 ${PAPER}; pointer-events:none;`, vision.running ? sqName(vision.target) : `${vision.hits}`);
+    box("visionClock", `${at(bx, by + H8 / 2 + sq, H8, sq * 0.6)} display:flex; justify-content:center; font:700 ${sq * 0.35}px ${SANS}; color:${INK}; pointer-events:none;`, vision.running ? `${left}s · ${vision.hits} found` : `best ${vision.best}. press again in the row`);
   }
-  box("frame", `${at(bx - 4, by - 4, H8 + 8, H8 + 8)} border:2px solid ${INK}; box-shadow:0 0 0 3px ${PAPER}, 0 0 0 4px ${INK}; pointer-events:none;`);
+  box("frame", `${at(bx - fw, by - fw, H8 + fw * 2, H8 + fw * 2)} border:${fw}px solid ${WALNUT}; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25), 0 0 0 1px #5a3a22; pointer-events:none;`);
   const pencil = mode !== "learn" && (!hints || hintPly === cursor);
   if (e && !end && pencil)
-    e.lines.slice(0, multi).forEach((l, i) => arrow("arrow" + i, mFrom(l.move), mTo(l.move), i === 0 ? "rgba(194,65,45,.82)" : "rgba(75,59,120,.42)", i === 0 ? 0.17 : 0.09));
+    e.lines.slice(0, multi).forEach((l, i) => arrow("arrow" + i, mFrom(l.move), mTo(l.move), i === 0 ? "rgba(110,42,87,.82)" : "rgba(43,37,33,.32)", i === 0 ? 0.17 : 0.09));
   marks.forEach(([a, b], i) => {
     if (a === b) {
       const [x, y] = squareXY(a);
-      box("mark" + i, `${at(x + sq * 0.06, y + sq * 0.06, sq * 0.88, sq * 0.88)} border:${Math.max(3, sq * 0.07)}px solid rgba(46,125,72,.8); border-radius:50%; pointer-events:none;`);
+      box("mark" + i, `${at(x + sq * 0.06, y + sq * 0.06, sq * 0.88, sq * 0.88)} border:${Math.max(3, sq * 0.07)}px solid rgba(38,84,150,.8); border-radius:50%; pointer-events:none;`);
     } else
-      arrow("mark" + i, a, b, "rgba(46,125,72,.78)", 0.14);
+      arrow("mark" + i, a, b, "rgba(38,84,150,.75)", 0.14);
   });
   if (threats && mode === "analyze" && threatMove && !end)
     arrow("threat", mFrom(threatMove), mTo(threatMove), "rgba(224,123,57,.8)", 0.13);
+  if (e?.lines[0] && !end && veiled() && nudgePly === cursor) {
+    const [x, y] = squareXY(mFrom(e.lines[0].move));
+    box("nudge", `${at(x + sq * 0.05, y + sq * 0.05, sq * 0.9, sq * 0.9)} border:${Math.max(2, sq * 0.05)}px solid ${PLUM}; border-radius:50%; pointer-events:none;`);
+  }
+  if (!pointer.touch && s >= 0 && !down && mode !== "vision" && mode !== "blind") {
+    const pc = pos.b[s], [x, y] = squareXY(s);
+    box("hoverName", `${at(x, y + sq - 15, sq, 14)} font:500 10.5px ${SANS}; color:${INK}; text-align:center; background:rgba(246,241,229,.82); pointer-events:none;`, pc ? `${sqName(s)} · ${pc >> 3 ? "black" : "white"} ${NAMES[pc & 7]}` : sqName(s));
+  }
+  if (pointer.wheel) {
+    const n = pointer.wheel > 0 ? -1 : 1;
+    pointer.wheel = 0;
+    if (mode !== "learn" && !promo)
+      goto(cursor + n);
+  }
   if (dragging && down && dragFrom >= 0 && !(mode === "blind" && !peek))
     pieceBoxes("drag", pos.b[dragFrom], pointer.x - sq / 2, pointer.y - sq / 2, sq, 1, 1.12);
   if (promo) {
     const [x, y] = squareXY(promo.to), step = mTo(promo.m0) >> 4 === 7 !== flipped ? 1 : -1;
-    box("promoShade", `${at(bx, by, H8, H8)} background:rgba(243,234,211,.55);`);
+    box("promoShade", `${at(bx, by, H8, H8)} background:rgba(246,241,229,.6);`);
     [5, 2, 4, 3].forEach((t, i) => {
       const yy = y + i * sq * step;
-      const pb = box("promo" + i, `${at(x, yy, sq, sq)} background:${PAPER}; border:2px solid ${INK};`, "", { press: true });
+      const pb = box("promo" + i, `${at(x, yy, sq, sq)} background:${PAPER}; border:1px solid ${PLUM};`, "", { press: true });
       pieceBoxes("promoP" + i, t | pos.side << 3, x, yy, sq, 1);
       if (pb.press.pressed) {
         const m = promo.moves.find((mm) => mPromo(mm) === t);
@@ -1161,6 +1240,7 @@ function frame() {
   }
   wasDownPromo = down;
   panel(e, end);
+  drawTip();
   hideRest();
 }
 let wasDown2 = false, wasDownPromo = false, hang = [], hangKey = "";
@@ -1171,6 +1251,10 @@ function tryMove(from, to) {
   const moves = pos.legal().filter((m) => mFrom(m) === from && mTo(m) === to);
   if (!moves.length)
     return;
+  if (moves.length > 1 && mPromo(moves[0]) && autoQueen) {
+    playMove(moves.find((m) => mPromo(m) === 5) || moves[0]);
+    return;
+  }
   if (moves.length > 1 && mPromo(moves[0])) {
     promo = { to, moves, m0: moves[0] };
     selected = -1;
@@ -1193,170 +1277,163 @@ function arrow(key, from, to, color, thick) {
   const hx = cx - Math.cos(deg / 57.29578) * head / 2, hy = cy - Math.sin(deg / 57.29578) * head / 2;
   box(key + "h", `${at(hx - head / 2, hy - head / 2, head, head)} background:${color}; clip-path:polygon(0% 8%, 100% 50%, 0% 92%, 18% 50%); transform:rotate(${deg}deg); pointer-events:none;`);
 }
+function modeControls(lastBranch) {
+  const c = [];
+  if (mode === "play" || mode === "endgame")
+    c.push(["strength", `engine: ${STRENGTHS[strength].name}`, () => {
+      strength = strength % 5 + 1;
+      say(`engine: ${STRENGTHS[strength].name}`);
+    }]);
+  if (mode === "play") {
+    c.push(["tc", CLOCKS[clockAt] ? `clock: ${CLOCKS[clockAt][0] / 60}+${CLOCKS[clockAt][1]}` : "clock: none", () => {
+      clockAt = (clockAt + 1) % CLOCKS.length;
+      startClocks();
+    }]);
+    if (clocks)
+      c.push(["clk", `white ${mmss(clocks.t[0])} · black ${mmss(clocks.t[1])}`, null]);
+    c.push(["side", `you: ${engineSide === 1 ? "white" : "black"}`, () => {
+      engineSide ^= 1;
+      flipped = engineSide === 0;
+      engineSince = clock();
+    }]);
+  }
+  if (mode === "endgame")
+    DRILLS.forEach((d, i) => c.push(["drill" + i, d.name, () => startDrill(i), { on: drill === i }]));
+  if (mode === "analyze") {
+    c.push(["threats", threats ? "threats: on" : "threats: off", () => {
+      threats = !threats;
+      threatKey = "";
+      say(threats ? "orange arrow: what they'd play if it were their move" : "threats off", 4);
+    }, { on: threats }]);
+    const b = lastBranch();
+    if (b)
+      c.push(["branch", `back to the ${b.tail[0].san} line`, () => {
+        const mine = { ply: b.ply, tail: line.slice(b.ply), evals: evals.slice(b.ply + 1) };
+        line = line.slice(0, b.ply).concat(b.tail);
+        evals = evals.slice(0, b.ply + 1).concat(b.evals);
+        branches = branches.filter((x) => x !== b);
+        if (mine.tail.length)
+          branches.push(mine);
+        pos = positionAt(b.ply + 1);
+        cursor = b.ply + 1;
+      }]);
+  }
+  if (mode === "openings" && book)
+    c.push(["bname", BOOK[book.i][0], null], ["bnext", "next opening", () => setMode("openings")], ["bside", `you: ${book.side ? "black" : "white"}`, () => {
+      book.side ^= 1;
+      reset();
+      flipped = book.side === 1;
+      book.reply = clock();
+    }]);
+  if (mode === "vision" && vision)
+    c.push(["vgo", vision.running ? "restart" : "go again", () => setMode("vision")]);
+  if (mode === "setup" && setup)
+    c.push(["side2", setup.side ? "black to move" : "white to move", () => {
+      setup.side ^= 1;
+    }], ["sclear", "clear", () => setup.b.fill(0)], ["sstart", "start position", () => {
+      setup.b = Array.from(new Position(START).b);
+      setup.side = 0;
+    }], ["sgo", "analyze this", () => {
+      const f = setupFen();
+      try {
+        new Position(f);
+        reset(f);
+        setup = null;
+        setMode("analyze");
+        say("your position, analyzed", 3);
+      } catch (e) {
+        say("that position can't stand: " + (e.message || "check the kings"), 5);
+      }
+    }, { solid: true }]);
+  if (mode === "judge" && judge)
+    c.push(["jw", "white better", () => judgeAnswer("jw")], ["je", "equal", () => judgeAnswer("je")], ["jb", "black better", () => judgeAnswer("jb")], ["js", `${judge.hits} of ${judge.tries} right`, null]);
+  if (mode === "blind")
+    c.push(["peek", peek ? "hide pieces" : "peek", () => {
+      peek = !peek;
+    }, { on: peek }]);
+  if (mode === "guess" && guess)
+    c.push(["gscore", `guessed ${guess.hits} of ${guess.tries}${guess.alsoGood ? `, ${guess.alsoGood} as good` : ""}`, null]);
+  if (mode === "lessons")
+    c.push(["lprev", "previous", () => openLesson(lesson - 1)], ["lnum", `${lesson + 1} / ${LESSONS.length}`, null], ["lnext", "next idea", () => openLesson(lesson + 1)], ["lagain", "try again", () => openLesson(lesson)]);
+  if (mode === "puzzles" && puzzles.length)
+    c.push(["pprev", "previous", () => openPuzzle((puzzleAt + puzzles.length - 1) % puzzles.length)], ["pnum", `${puzzleAt + 1} / ${puzzles.length}`, null], ["pnext", "next puzzle", () => openPuzzle((puzzleAt + 1) % puzzles.length)]);
+  return c;
+}
+const cap0 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 function panel(e, end) {
   const { px, pw, wide } = L;
   let y = L.py;
   const small = !wide, gap = small ? 6 : 9;
   if (L.title) {
-    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:italic 700 20px serif; color:${INK};`, "Learn Chess");
-    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:italic 12px serif;${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right; padding-top:4px;`, "a notebook for getting better");
+    box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:700 19px ${SANS}; letter-spacing:-.02em; color:${PLUM};`, "Learn Chess");
+    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:italic 12px ${SANS_ITALIC};${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right; padding-top:4px;`, "a notebook for getting better");
   } else {
-    box("title", `${at(px, y - 2, pw, 32)} font:italic 700 27px serif; color:${INK};`, "Learn Chess");
-    box("sub", `${at(px, y + 9, pw, 20)} font:italic 13px serif; color:${BROWN}; text-align:right;`, "a notebook for getting better");
-    box("titleRule", `${at(px, y + 33, pw, 1)} background:${INK};`);
+    box("title", `${at(px, y - 2, pw, 32)} font:700 28px ${SANS}; letter-spacing:-.02em; color:${PLUM}; line-height:1;`, "Learn Chess");
+    box("sub", `${at(px, y + 9, pw, 20)} font:italic 13px ${SANS_ITALIC}; color:${BROWN}; text-align:right;`, "a notebook for getting better");
+    box("titleRule", `${at(px, y + 33, pw, 1)} background:${RULE};`);
     y += 40;
   }
-  const bl = bottomLine(e, end), blh = small ? 40 : 48;
-  box("bluf", `${at(px, y, pw, blh)} display:flex; align-items:center; padding:0 2px; font:700 ${small ? 15 : 18}px serif; line-height:1.15; color:${bl.color}; border-bottom:4px double ${INK}; overflow:hidden;`, bl.text);
-  y += blh + 8;
-  const th = small ? 24 : 26, perRow = pw < 420 ? 4 : pw / MODES.length < 92 ? Math.ceil(MODES.length / 2) : MODES.length, tw = pw / perRow;
-  MODES.forEach(([k, label], i) => {
-    const on = mode === k, tx = px + i % perRow * tw, ty = y + Math.floor(i / perRow) * (th + 3);
-    const t = box("tab_" + k, `${at(tx, ty, tw - 3, th)} display:flex; align-items:center; justify-content:center; font:${on ? 700 : 400} ${small ? 12 : 14}px serif; color:${on ? INK : BROWN}; border-bottom:${on ? `3px solid ${PENCIL}` : `1px solid ${RULE}`}; white-space:nowrap; overflow:hidden; &:hover { color:${INK}; border-bottom-color:${TURMERIC} }`, label, { press: true });
-    if (t.press.pressed && !on) {
-      play(SFX_TICK, 0.5);
-      setMode(k);
+  const th = small ? 24 : 26, fs = small ? 10 : 11.5, cw = fs * (small ? 0.72 : 0.76), tgap = small ? 6 : 12;
+  const tabW = (l) => l.length * cw + 4, label = Object.fromEntries(MODES), lw = small ? 0 : 58;
+  const groups = TAB_GROUPS;
+  const rows = [];
+  for (const [g, ks] of groups) {
+    let r = { g, tabs: [] }, rw = lw;
+    rows.push(r);
+    for (const k of ks) {
+      const w = tabW(label[k]);
+      if (rw + w > pw && r.tabs.length) {
+        r = { g: "", tabs: [] };
+        rows.push(r);
+        rw = lw;
+      }
+      r.tabs.push([k, label[k], w]);
+      rw += w + tgap;
+    }
+  }
+  rows.forEach((r, ri) => {
+    const used = r.tabs.reduce((a, [, , w]) => a + w, 0), sp = small && r.tabs.length > 2 ? (pw - used) / (r.tabs.length - 1) : small ? 22 : tgap;
+    let tx = px + lw;
+    const ty = y + ri * (th + 2);
+    box("tabRule" + ri, `${at(px, ty + th - 1, pw, 1)} background:${RULE}; pointer-events:none;`);
+    if (lw)
+      box("tabGroup" + ri, `${at(px, ty, lw, th)} display:flex; align-items:center; font:italic 12px ${SANS_ITALIC}; color:${INK_SOFT}; pointer-events:none;`, r.g);
+    for (const [k, lab, w] of r.tabs) {
+      const on = mode === k;
+      const t = box("tab_" + k, `${at(tx, ty, w, th)} display:flex; align-items:center; justify-content:center; font:${on ? 600 : 500} ${fs}px ${SANS}; text-transform:uppercase; letter-spacing:${small ? 0.04 : 0.07}em; color:${on ? PLUM : INK}; border-bottom:2px solid ${on ? PLUM : "transparent"}; white-space:nowrap; &:hover { color:${PLUM} }`, lab, { press: true });
+      tip(tx, ty, w, th, MODE_TIPS[k]);
+      if (t.press.pressed && !on) {
+        play(SFX_TICK, 0.5);
+        setMode(k);
+      }
+      tx += w + sp;
     }
   });
-  y += Math.ceil(MODES.length / perRow) * (th + 3) + 1;
-  const mh = small ? 24 : 26, row = [];
-  if (mode === "play" || mode === "endgame")
-    row.push(["strength", `engine: ${STRENGTHS[strength].name}`]);
-  if (mode === "play")
-    row.push(["tc", CLOCKS[clockAt] ? `clock: ${CLOCKS[clockAt][0] / 60}+${CLOCKS[clockAt][1]}` : "clock: none"]);
-  if (mode === "play" && clocks)
-    row.push(["clk", `white ${mmss(clocks.t[0])} · black ${mmss(clocks.t[1])}`, false, true]);
-  if (mode === "play")
-    row.push(["side", `you: ${engineSide === 1 ? "white" : "black"}`]);
-  if (mode === "endgame")
-    DRILLS.forEach((d, i) => row.push(["drill" + i, d.name, drill === i]));
-  if (mode === "analyze")
-    row.push(["threats", threats ? "threats: on" : "threats: off", threats]);
-  if (mode === "openings" && book) {
-    row.push(["bname", BOOK[book.i][0], false, true]);
-    row.push(["bnext", "next opening"]);
-    row.push(["bside", `you: ${book.side ? "black" : "white"}`]);
-  }
-  if (mode === "vision" && vision)
-    row.push(["vgo", vision.running ? "restart" : "go again"]);
-  if (mode === "setup" && setup) {
-    row.push(["side2", setup.side ? "black to move" : "white to move"]);
-    row.push(["sclear", "clear"]);
-    row.push(["sstart", "start position"]);
-    row.push(["sgo", "analyze this", false, false, true]);
-  }
-  if (mode === "analyze") {
-    const br = branches.filter((b) => b.ply <= cursor);
-    const last = br[br.length - 1];
-    if (last)
-      row.push(["branch", `back to the ${last.tail[0].san} line`]);
-  }
-  if (mode === "judge" && judge) {
-    row.push(["jw", "white better"]);
-    row.push(["je", "equal"]);
-    row.push(["jb", "black better"]);
-    row.push(["js", `${judge.hits} of ${judge.tries} right`, false, true]);
-  }
-  if (mode === "blind")
-    row.push(["peek", peek ? "hide pieces" : "peek", peek]);
-  if (mode === "guess" && guess)
-    row.push(["gscore", `guessed ${guess.hits} of ${guess.tries}${guess.alsoGood ? `, ${guess.alsoGood} as good` : ""}`, false, true]);
-  if (mode === "lessons") {
-    row.push(["lprev", "previous"]);
-    row.push(["lnum", `${lesson + 1} / ${LESSONS.length}`, false, true]);
-    row.push(["lnext", "next idea"]);
-    row.push(["lagain", "try again"]);
-  }
-  if (mode === "puzzles" && puzzles.length) {
-    row.push(["pprev", "previous"]);
-    row.push(["pnum", `${puzzleAt + 1} / ${puzzles.length}`, false, true]);
-    row.push(["pnext", "next puzzle"]);
-  }
+  y += rows.length * (th + 2) + 6;
+  const bl = bottomLine(e, end), { head, sub: rest } = bl;
+  const cap = cap0;
+  const hh = small ? 26 : head.length > 40 ? 30 : 40, sh = rest ? small ? 18 : 24 : 0;
+  box("bluf", `${at(px, y, pw, hh)} display:flex; align-items:flex-end; font:600 ${small ? 17 : head.length > 40 ? 20 : 28}px ${SANS}; letter-spacing:-.015em; line-height:1.05; color:${bl.color}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`, cap(head));
+  box("blufSub", rest ? `${at(px, y + hh + 2, pw, sh)} font:italic ${small ? 13 : 16}px ${SANS_ITALIC}; color:${BROWN}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;` : "display:none;", cap(rest));
+  y += hh + sh + (small ? 8 : 14);
+  const mh = small ? 24 : 26, lastBranch = () => branches.filter((b) => b.ply <= cursor).at(-1);
+  const row = modeControls(lastBranch);
   if (row.length) {
     let rx = px;
-    for (const [k, label, on, flat, solid] of row) {
-      const w = Math.max(40, label.length * (small ? 6 : 6.8) + 14);
+    for (const [k, label, act, o = {}] of row) {
+      const w = Math.max(40, label.length * (small ? 6.6 : 7.4) + 14);
       if (rx + w > px + pw) {
         rx = px;
         y += mh + 4;
       }
-      if (flat) {
-        box("m_" + k, `${at(rx, y, w, mh)} display:flex; align-items:center; font:italic 700 ${small ? 12 : 13}px serif; color:${BROWN}; white-space:nowrap;`, label);
-        rx += w + 6;
-        continue;
-      }
-      if (button("m_" + k, rx, y, w, mh, label, on, small ? 11 : 12, solid)) {
-        play(SFX_TICK, 0.5);
-        if (k === "strength") {
-          strength = strength % 5 + 1;
-          say(`engine: ${STRENGTHS[strength].name}`);
-        } else if (k === "side") {
-          engineSide ^= 1;
-          flipped = engineSide === 0;
-          engineSince = clock();
-        } else if (k.startsWith("drill"))
-          startDrill(+k.slice(5));
-        else if (k === "peek")
-          peek = !peek;
-        else if (k === "branch") {
-          const br = branches.filter((b) => b.ply <= cursor);
-          const b = br[br.length - 1];
-          if (b) {
-            const mine = { ply: b.ply, tail: line.slice(b.ply), evals: evals.slice(b.ply + 1) };
-            line = line.slice(0, b.ply).concat(b.tail);
-            evals = evals.slice(0, b.ply + 1).concat(b.evals);
-            branches = branches.filter((x) => x !== b);
-            if (mine.tail.length)
-              branches.push(mine);
-            pos = positionAt(b.ply + 1);
-            cursor = b.ply + 1;
-          }
-        } else if (k === "jw" || k === "je" || k === "jb")
-          judgeAnswer(k);
-        else if (k === "tc") {
-          clockAt = (clockAt + 1) % CLOCKS.length;
-          startClocks();
-        } else if (k === "threats") {
-          threats = !threats;
-          threatKey = "";
-          say(threats ? "orange arrow: what they'd play if it were their move" : "threats off", 4);
-        } else if (k === "bnext")
-          setMode("openings");
-        else if (k === "bside") {
-          book.side ^= 1;
-          reset();
-          flipped = book.side === 1;
-          book.reply = clock();
-        } else if (k === "vgo")
-          setMode("vision");
-        else if (k === "side2")
-          setup.side ^= 1;
-        else if (k === "sclear") {
-          setup.b.fill(0);
-        } else if (k === "sstart") {
-          setup.b = Array.from(new Position(START).b);
-          setup.side = 0;
-        } else if (k === "sgo") {
-          const f = setupFen();
-          try {
-            new Position(f);
-            reset(f);
-            setup = null;
-            setMode("analyze");
-            say("your position, analyzed", 3);
-          } catch (e) {
-            say("that position can't stand: " + (e.message || "check the kings"), 5);
-          }
-        } else if (k === "lprev")
-          openLesson(lesson - 1);
-        else if (k === "lnext")
-          openLesson(lesson + 1);
-        else if (k === "lagain")
-          openLesson(lesson);
-        else if (k === "pprev")
-          openPuzzle((puzzleAt + puzzles.length - 1) % puzzles.length);
-        else if (k === "pnext")
-          openPuzzle((puzzleAt + 1) % puzzles.length);
+      if (!act)
+        box("m_" + k, `${at(rx, y, w, mh)} display:flex; align-items:center; font:italic 500 ${small ? 13 : 14}px ${SANS_ITALIC}; color:${BROWN}; white-space:nowrap;`, label);
+      else {
+        tip(rx, y, w, mh, CONTROL_TIPS[k]);
+        if (button("m_" + k, rx, y, w, mh, label, !!o.on, small ? 11 : 12, !!o.solid)) {
+          play(SFX_TICK, 0.5);
+          act();
+        }
       }
       rx += w + 6;
     }
@@ -1366,7 +1443,7 @@ function panel(e, end) {
     const cs = Math.min(38, (pw - 12) / 12), types = [1, 2, 3, 4, 5, 6];
     [0, 1].forEach((c) => types.forEach((t, i) => {
       const v = t | c << 3, cx = px + (c * 6 + i) * (cs + 1), on = setup.brush === v;
-      const b = box("pal" + v, `${at(cx, y, cs, cs)} background:${on ? "#ecd087" : "transparent"}; border:1px solid ${on ? INK : RULE};`, "", { press: true });
+      const b = box("pal" + v, `${at(cx, y, cs, cs)} background:${on ? "rgba(110,42,87,.12)" : "transparent"}; border:1px solid ${on ? PLUM : RULE};`, "", { press: true });
       pieceBoxes("palP" + v, v, cx, y, cs, 1);
       if (b.press.pressed) {
         setup.brush = v;
@@ -1379,30 +1456,39 @@ function panel(e, end) {
     learnHome(px, y, pw, L.py + L.ph - y, small);
     return;
   }
-  const ch = small ? 46 : 64;
-  box("card", `${at(px, y, pw, ch)} border-bottom:1px solid ${INK};`);
+  const ch = small ? 54 : 64;
+  box("card", `${at(px, y, pw, ch)} border-bottom:1px solid ${RULE};`);
   const top = e?.lines[0];
   let big = "…", sub = "reading the position", bestTxt = "";
   if (end) {
     big = /white wins/.test(end) ? "1-0" : /black wins/.test(end) ? "0-1" : "½-½";
     sub = end;
   } else if (top) {
-    big = hints && hintPly !== cursor && mode !== "analyze" ? "?" : scoreText(whiteScore(cursor, top.score));
+    big = scoreVeiled() ? "—" : scoreText(whiteScore(cursor, top.score));
     const nps = e.ms > 0 ? Math.round(e.nodes / e.ms) : 0;
     const on = openingOf(line.slice(0, cursor).map((l) => l.san));
-    sub = `${on ? on + " · " : ""}depth ${e.depth}${e.done ? " · settled" : ""} · ${fmt(e.nodes)} positions${nps ? ` · ${nps}k/s` : ""}`;
-    bestTxt = hints && hintPly !== cursor ? "" : `best  ${top.san}`;
+    sub = `${on ? on + " · " : ""}depth ${e.depth}${e.done ? " · settled" : ""}${more ? ` · ${fmt(e.nodes)} positions${nps ? ` · ${nps}k/s` : ""}` : ""}`;
+    bestTxt = veiled() ? "" : `best  ${top.san}`;
   }
   if (engineSide === pos.side && !end)
     sub = "engine is thinking for " + (pos.side ? "black" : "white");
   const bigW = small ? 92 : 120;
-  box("evalBig", `${at(px + 10, y + (ch - (small ? 30 : 40)) / 2, bigW, small ? 30 : 40)} font:700 ${small ? 28 : 38}px serif; color:${INK};`, big);
-  box("evalBest", `${at(px + bigW + 18, y + (small ? 5 : 10), pw - bigW - 130, 22)} font:700 ${small ? 15 : 18}px serif; color:${PENCIL}; white-space:nowrap; overflow:hidden;`, bestTxt);
-  box("evalSub", `${at(px + bigW + 18, y + (small ? 25 : 36), pw - bigW - 28, 18)} font:12px serif; color:${BROWN}; white-space:nowrap; overflow:hidden;`, sub);
-  const veiled = hints && hintPly !== cursor;
-  if (top && !end && veiled) {
-    if (button("showHint", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "show hint", false, 13, true)) {
-      hintPly = cursor;
+  box("evalBig", `${at(px + 10, y + (ch - (small ? 30 : 40)) / 2, bigW, small ? 30 : 40)} font:600 ${small ? 28 : 38}px ${SANS}; letter-spacing:-.03em; line-height:1; color:${INK};`, big);
+  tip(px, y, bigW + 10, ch, EVAL_TIP);
+  tip(px + bigW + 18, y + (small ? 33 : 36), pw - bigW - 28, 18, "depth: how many moves ahead the engine has looked. settled: it's sure of its answer");
+  box("evalBest", `${at(px + bigW + 18, y + (small ? 5 : 10), pw - bigW - 130, 22)} font:600 ${small ? 15 : 19}px ${SANS}; color:${PLUM}; white-space:nowrap; overflow:hidden;`, bestTxt);
+  if (bestTxt)
+    tip(px + bigW + 18, y + (small ? 5 : 10), pw - bigW - 130, 22, cap0(sanWords(top.san)));
+  box("evalSub", `${at(px + bigW + 18, y + (small ? 33 : 36), pw - bigW - 28, 18)} font:italic 13px ${SANS_ITALIC}; color:${BROWN}; white-space:nowrap; overflow:hidden;`, sub);
+  if (top && !end && veiled()) {
+    const nudged = nudgePly === cursor;
+    if (button("showHint", px + pw - 112, y + (small ? 6 : 10), 102, small ? 24 : 26, evalOff ? "show engine" : nudged ? "show the move" : "show hint", false, 13, true)) {
+      if (nudged || evalOff)
+        hintPly = cursor;
+      else {
+        nudgePly = cursor;
+        say(`the ${NAMES[pos.b[mFrom(top.move)] & 7]} on ${sqName(mFrom(top.move))} has the move`, 4);
+      }
       play(SFX_TICK, 0.5);
     }
   } else if (top && !end && button("playBest", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "play best", false, 13, true))
@@ -1411,14 +1497,10 @@ function panel(e, end) {
   const lh = small ? 20 : 24;
   for (let i = 0;i < (small ? 1 : multi); i++) {
     const l = e?.lines[i];
-    if (!l || end || veiled) {
-      if (i === 0 && veiled && !end) {
-        box("veil", `${at(px, y, pw, lh)} font:italic ${small ? 12 : 14}px serif; color:${INK_SOFT}; padding:0 8px; display:flex; align-items:center;`, "hint mode: find the move, then press show hint");
-        y += lh;
-      }
+    if (!l || end || veiled()) {
       continue;
     }
-    const st = `${at(px, y, pw, lh)} display:flex; align-items:center; gap:8px; padding:0 8px; font:${small ? 13 : 15}px serif; color:${i ? INK : PENCIL}; white-space:nowrap; overflow:hidden; border-bottom:1px solid ${RULE}; &:hover { background:rgba(211,154,20,.14) }`;
+    const st = `${at(px, y, pw, lh)} display:flex; align-items:center; gap:8px; padding:0 8px; font:${small ? 13 : 15}px ${SANS}; color:${i ? INK : PLUM}; font-weight:${i ? 400 : 600}; white-space:nowrap; overflow:hidden; border-bottom:1px solid ${RULE}; &:hover { background:rgba(110,42,87,.06) }`;
     const b = box("line" + i, st, `${scoreText(whiteScore(cursor, l.score))} ${numbered(l.pv, cursor)}`, { press: true });
     if (b.press.pressed)
       playMove(l.move);
@@ -1442,12 +1524,16 @@ function panel(e, end) {
     gradeText = note;
     gradeColor = BROWN;
   }
-  box("grade", `${at(px, y, pw, 20)} font:italic 700 ${small ? 13 : 15}px serif; color:${gradeColor}; white-space:nowrap; overflow:hidden;`, gradeText);
+  if (cursor > 0 && !(clock() < noteUntil)) {
+    const g = grade(cursor - 1).g;
+    tip(px, y, pw, 20, `${cap0(sanWords(line[cursor - 1].san))}. ${g.word}: ${GRADE_TIPS[g.word] || ""}`);
+  }
+  box("grade", `${at(px, y, pw, 20)} font:italic 600 ${small ? 13 : 16}px ${SANS_ITALIC}; color:${gradeColor}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`, gradeText);
   y += 22;
   const why = mode === "analyze" && !retry && (cursor === 0 || grade(cursor - 1).g === GRADES.best) && !pos.outcome() ? planText(pos) : cursor > 0 && !retry ? explain(cursor - 1) : retry ? retry.solved ? "solved. go back to the game, or play on from here." : `puzzle: find the best move for ${pos.side ? "black" : "white"}.` : "";
   const slip = cursor > 0 && !retry && [GRADES.inaccuracy, GRADES.mistake, GRADES.blunder].includes(grade(cursor - 1).g);
   const bw = retry ? 118 : slip ? 92 : 0;
-  box("coach", `${at(px, y, pw - bw - (bw ? 6 : 0), small ? 32 : 36)} font:${small ? 12 : 13}px serif; line-height:${small ? 15 : 17}px; color:${BROWN}; overflow:hidden;`, why);
+  box("coach", `${at(px, y, pw - bw - (bw ? 6 : 0), small ? 32 : 36)} font:${small ? 13 : 15}px ${SANS}; line-height:${small ? 15 : 18}px; color:${BROWN}; overflow:hidden;`, why);
   if (slip && button("b_retry", px + pw - bw, y + 2, bw, small ? 24 : 26, "retry it", false, 12)) {
     retry = { ply: cursor - 1, line: line.slice(), evals: evals.slice(), cursor, tries: 0, hints, hintPly };
     goto(cursor - 1);
@@ -1476,20 +1562,26 @@ function panel(e, end) {
     ["redo", "forward"],
     ["flip", "flip"],
     ["new", "new"],
-    ["engine", engineSide < 0 ? "engine plays: off" : engineSide ? "engine plays black" : "engine plays white", engineSide >= 0],
-    ["lines", `lines: ${multi}`],
     ["hints", hints ? "hint mode: on" : "hint mode: off", hints],
-    ["fen", "copy FEN"],
-    ["pgn", "copy PGN"],
-    ["mute", muted ? "sound: off" : "sound: on", muted]
+    ["more", more ? "fewer" : "more…", more],
+    ...more ? [
+      ["engine", engineSide < 0 ? "engine plays: off" : engineSide ? "engine plays black" : "engine plays white", engineSide >= 0],
+      ["lines", `lines: ${multi}`],
+      ["eval", evalOff ? "eval: off" : "eval: on", evalOff],
+      ["queen", autoQueen ? "promote: queen" : "promote: ask", autoQueen],
+      ["fen", "copy FEN"],
+      ["pgn", "copy PGN"],
+      ["mute", muted ? "sound: off" : "sound: on", muted]
+    ] : []
   ];
   let bxp = px;
   for (const [k, label, on] of labels) {
-    const w = Math.max(34, label.length * (small ? 6.2 : 6.9) + 16);
-    if (bxp + w > px + pw) {
+    const w = Math.max(34, label.length * (small ? 6.8 : 7.5) + 16);
+    if (bxp + w > px + pw || k === "engine" && bxp > px) {
       bxp = px;
       y += bh + 6;
     }
+    tip(bxp, y, w, bh, CONTROL_TIPS[k]);
     if (button("b_" + k, bxp, y, w, bh, label, on, small ? 12 : 13)) {
       play(SFX_TICK, 0.5);
       if (k === "undo")
@@ -1528,6 +1620,14 @@ function panel(e, end) {
         say(hints ? "hint mode: the engine keeps quiet till you ask" : "hint mode off");
       } else if (k === "mute") {
         muted = !muted;
+      } else if (k === "more") {
+        more = !more;
+      } else if (k === "eval") {
+        evalOff = !evalOff;
+        hintPly = -1;
+        say(evalOff ? "eval off: think it through yourself. show engine brings it back here" : "eval on");
+      } else if (k === "queen") {
+        autoQueen = !autoQueen;
       } else if (k === "fen")
         copy(pos.fen(), "FEN");
       else if (k === "pgn")
@@ -1536,14 +1636,17 @@ function panel(e, end) {
     bxp += w + 6;
   }
   y += bh + gap;
-  const input = box("input", `${at(px, y, pw - 70, bh)} font:14px serif; color:${INK}; background:transparent; border:none; border-bottom:1.5px solid ${INK}; padding:0 2px; display:flex; align-items:center; white-space:nowrap; overflow:hidden;`, "", { input: true });
+  const input = box("input", `${at(px, y, pw - 70, bh)} font:14px ${SANS}; color:${INK}; background:transparent; border:none; border-bottom:1px solid ${INK}; padding:0 2px; display:flex; align-items:center; white-space:nowrap; overflow:hidden;`, "", { input: true });
   const empty = !(input.text && input.text.length) && !input.textInput?.focused;
-  box("inputHint", `${at(px + 3, y, pw - 90, bh)} font:italic 14px serif; color:${INK_SOFT}; display:flex; align-items:center; pointer-events:none;` + (empty ? "" : "display:none;"), "type a move (Nf3) or paste a FEN / PGN");
+  box("inputHint", `${at(px + 3, y, pw - 90, bh)} font:italic 14px ${SANS_ITALIC}; color:${INK_SOFT}; display:flex; align-items:center; pointer-events:none;` + (empty ? "" : "display:none;"), "type a move (Nf3) or paste a FEN / PGN");
   if (button("b_load", px + pw - 62, y, 62, bh, "go", false, 13, true)) {
     if (enter(input.text))
       input.text = "";
   }
-  y += bh + gap + 2;
+  y += bh + 2;
+  if (!pointer.touch)
+    box("keys", `${at(px, y, pw, 16)} font:italic 12px ${SANS_ITALIC}; color:${INK_SOFT}; white-space:nowrap; overflow:hidden; pointer-events:none;`, "keys: ← → or the wheel step through moves · home / end · f flips · h shows the hint · right-drag draws arrows");
+  y += (pointer.touch ? 0 : 16) + gap;
   if (line.length)
     y = review(px, y, pw, small, gap);
   scoresheet(px, y, pw, L.py + L.ph - y, small);
@@ -1561,19 +1664,19 @@ function whiteAt(ply) {
 }
 function review(px, y, pw, small, gap) {
   const gh = small ? 34 : 48, n = line.length + 1, cw = pw / n, mid = gh / 2;
-  box("graph", `${at(px, y, pw, gh)} background:rgba(75,59,120,.28); border-top:1px solid ${INK}; border-bottom:1px solid ${INK};`);
+  box("graph", `${at(px, y, pw, gh)} background:#ddd3da; border-top:1px solid ${RULE}; border-bottom:1px solid ${RULE};`);
   for (let i = 0;i < n; i++) {
     const s = whiteAt(i), share = s === null ? 0.5 : Math.abs(s) > MATE - 300 ? s > 0 ? 1 : 0 : winPct(capped(s)) / 100;
     const wh = Math.max(1, gh * share), here = i === cursor;
-    const g = i > 0 ? grade(i - 1).g : null, mark = g === GRADES.blunder ? PENCIL : g === GRADES.mistake ? "#e07b39" : null;
-    const b = box("gc" + i, `${at(px + i * cw, y, Math.max(1, cw + 0.5), gh)} display:flex; flex-direction:column; justify-content:flex-end; &:hover { background:rgba(211,154,20,.35) }`, "", { press: true });
-    box("gw" + i, `${at(px + i * cw, y + gh - wh, Math.max(1, cw + 0.5), wh)} background:${here ? "#ecd087" : s === null ? "rgba(243,234,211,.5)" : PAPER}; pointer-events:none;`);
+    const g = i > 0 ? grade(i - 1).g : null, mark = g === GRADES.blunder ? PENCIL : g === GRADES.mistake ? ORANGE : null;
+    const b = box("gc" + i, `${at(px + i * cw, y, Math.max(1, cw + 0.5), gh)} display:flex; flex-direction:column; justify-content:flex-end; &:hover { background:rgba(110,42,87,.25) }`, "", { press: true });
+    box("gw" + i, `${at(px + i * cw, y + gh - wh, Math.max(1, cw + 0.5), wh)} background:${here ? "#f3e6ee" : s === null ? "rgba(251,248,240,.5)" : "#fbf8f0"}; pointer-events:none;`);
     if (mark)
       box("gm" + i, `${at(px + i * cw + cw / 2 - 3, y + gh - wh - 3, 6, 6)} background:${mark}; border-radius:50%; pointer-events:none;`);
     if (b.press.pressed)
       goto(i);
   }
-  box("graphMid", `${at(px, y + mid, pw, 1)} background:${INK}; opacity:.35; pointer-events:none;`);
+  box("graphMid", `${at(px, y + mid, pw, 1)} background:${BROWN}; opacity:.3; pointer-events:none;`);
   box("graphCur", `${at(px + cursor * cw + cw / 2 - 1, y, 2, gh)} background:${PENCIL}; pointer-events:none;`);
   y += gh + 4;
   const side0 = new Position(startFen).side, acc = [[], []], slips = [[0, 0, 0], [0, 0, 0]];
@@ -1609,9 +1712,12 @@ function review(px, y, pw, small, gap) {
     return `${pct}%${bits.length ? " " + bits.join(" ") : ""}`;
   };
   const rh = small ? 22 : 24, nb = 98;
-  const aw = (pw - nb - 8) / 2, accSt = `display:flex; align-items:center; font:italic 700 ${small ? 12 : 13}px serif; color:${INK}; white-space:nowrap; overflow:hidden;`;
+  const aw = (pw - nb - 8) / 2, accSt = `display:flex; align-items:center; font:italic 700 ${small ? 12 : 13}px ${SANS_ITALIC}; color:${INK}; white-space:nowrap; overflow:hidden;`;
   box("accW", `${at(px, y, aw, rh)} ${accSt}`, `white ${said(0)}`);
+  tip(px, y, aw * 2, rh, "accuracy: how close each side's moves came to the engine's best, 100% is perfect. ?? blunders, ? mistakes, ?! inaccuracies");
+  tip(px, y - gh - 4, pw, gh, "the game's story: light is white's share, shaded is black's. dots mark mistakes. press a column to go there");
   box("accB", `${at(px + aw, y, aw, rh)} ${accSt}`, `black ${said(1)}${pending ? `  · ${pending} to grade` : ""}`);
+  tip(px + pw - nb, y, nb, rh, CONTROL_TIPS.slip);
   if (button("b_slip", px + pw - nb, y, nb, rh - 2, "next slip", false, 12)) {
     let to = -1;
     for (let k = 1;k <= line.length; k++) {
@@ -1629,25 +1735,26 @@ function review(px, y, pw, small, gap) {
   return y + rh + gap;
 }
 function learnHome(x, y, w, h, small) {
-  const nx = nextSkill(), n = SKILLS.length, wide = w > 360, rh = Math.max(wide ? 40 : 22, Math.min(wide ? 58 : 34, (h - 24) / n));
+  const nx = nextSkill(), n = SKILLS.length, wide = w > 360, rh = Math.max(wide ? 40 : 22, Math.min(wide ? 62 : 34, (h - 24) / n));
   SKILLS.forEach((sk, i) => {
     const ry = y + i * rh, [a, b, label] = sk.prog(), isNext = sk === nx, done = a >= b;
-    const row = box("sk" + i, `${at(x, ry, w, rh)} border-bottom:1px solid ${RULE}; &:hover { background:rgba(211,154,20,.12) }`, "", { press: true });
-    box("skI" + i, `${at(x, ry, 18, rh)} display:flex; align-items:center; font:400 ${small ? 12 : 14}px serif; color:${INK_SOFT}; pointer-events:none;`, String(i + 1));
-    const ic = Math.min(rh - 4, wide ? 40 : 22);
-    box("skP" + i, `${at(x + 18, ry + (rh - ic) / 2, ic, ic)} background-image:url("${PIECES}"); background-size:1200% 100%; background-position:${sk.cell / 11 * 100}% 0%; pointer-events:none;`, "");
-    const nameW = wide ? Math.min(150, w * 0.3) : w - 150 - ic;
-    box("skN" + i, `${at(x + 24 + ic, ry, nameW, rh)} display:flex; align-items:center; font:700 ${small ? 14 : 17}px serif; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, sk.name);
-    box("skW" + i, wide ? `${at(x + 24 + ic + nameW, ry, w - 24 - ic - nameW - 120, rh)} display:flex; align-items:center; font:italic ${small ? 12 : 13}px serif; line-height:1.25; color:${BROWN}; overflow:hidden; padding-right:8px; pointer-events:none;` : "display:none;", sk.what);
-    box("skL" + i, `${at(x + w - 118, ry, 118, rh)} display:flex; align-items:center; justify-content:flex-end; font:${small ? 12 : 13}px serif; color:${done ? "#2e7d48" : INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, done ? `${label}, done` : label);
-    if (isNext)
-      box("skX" + i, `${at(x + 22 + ic, ry + rh / 2 - (wide ? 13 : 11), Math.min(nameW, sk.name.length * (small ? 8.4 : 10) + 16), wide ? 26 : 22)} border:1.5px solid ${PENCIL}; border-radius:50% 46% 52% 44%; transform:rotate(-2deg); pointer-events:none;`);
+    const row = box("sk" + i, `${at(x, ry, w, rh)} border-bottom:1px solid ${RULE}; &:hover { background:rgba(110,42,87,.05) }`, "", { press: true });
+    box("skI" + i, `${at(x, ry, 18, rh)} display:flex; align-items:center; font:400 ${small ? 12 : 14}px ${SANS}; color:${isNext ? PLUM : INK_SOFT}; pointer-events:none;`, String(i + 1));
+    const ic = Math.min(rh - 8, wide ? 34 : 20);
+    box("skP" + i, `${at(x + 20, ry + (rh - ic) / 2, ic, ic)} background-image:url("${PIECES}"); background-size:1200% 100%; background-position:${sk.cell / 11 * 100}% 0%; pointer-events:none;`, "");
+    const nx0 = x + 30 + ic, nameW = wide ? Math.min(150, w * 0.27) : w - 140 - ic, lw = wide ? 112 : 108;
+    box("skN" + i, `${at(nx0, ry, nameW, rh)} display:flex; align-items:center; font:${isNext ? 600 : 500} ${small ? 14 : 17}px ${SANS}; letter-spacing:-.01em; color:${isNext ? PLUM : INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, sk.name);
+    const ww = wide ? Math.min(240, w - 30 - ic - nameW - lw - 12) : 0;
+    box("skW" + i, wide ? `${at(nx0 + nameW, ry, ww, rh)} display:flex; align-items:center; font:${small ? 12 : 13}px ${SANS}; line-height:1.3; color:${BROWN}; overflow:hidden; pointer-events:none;` : "display:none;", sk.what);
+    const dx = wide ? nx0 + nameW + ww + 8 : nx0 + nameW + 4, dw = x + w - lw - 6 - dx;
+    box("skD" + i, dw > 10 ? `${at(dx, ry + rh / 2 + 2, dw, 2)} background-image:radial-gradient(circle, ${INK_SOFT} 0.8px, transparent 1px); background-size:7px 2px; pointer-events:none;` : "display:none;");
+    box("skL" + i, `${at(x + w - lw, ry, lw, rh)} display:flex; align-items:center; justify-content:flex-end; font:${small ? 12 : 15}px ${SANS}; color:${done ? GREEN : isNext ? PLUM : INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, done ? `${label}, done` : label);
     if (row.press.pressed) {
       play(SFX_TICK, 0.5);
       setMode(sk.k);
     }
   });
-  box("skFoot", `${at(x, y + n * rh + 4, w, 18)} font:italic ${wide ? 12 : 11}px serif; white-space:nowrap; overflow:hidden; color:${PENCIL}; pointer-events:none;`, `circled: start here. ${nx.name.toLowerCase()} is your thinnest page so far.`);
+  box("skFoot", `${at(x, y + n * rh + 6, w, 18)} font:italic ${wide ? 13 : 11}px ${SANS_ITALIC}; white-space:nowrap; overflow:hidden; color:${BROWN}; pointer-events:none;`, `in plum: start here. ${nx.name.toLowerCase()} is your thinnest page so far.`);
 }
 function fmt(n) {
   return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
@@ -1678,25 +1785,26 @@ function scoresheet(x, y, w, h, small) {
   const curRow = Math.floor((Math.max(cursor - 1, 0) + off) / 2);
   let first = Math.max(0, Math.min(rows - fit, curRow - fit + 2));
   const nW = 44, cW = (w - nW) / 2;
-  const hd = `font:italic 13px serif; color:${BROWN}; text-align:center; pointer-events:none;`;
-  box("sheetHead", `${at(x, y, w, head)} border-bottom:3px double ${INK};`);
+  const hd = `font:500 11px ${SANS}; text-transform:uppercase; letter-spacing:.1em; color:${BROWN}; text-align:center; pointer-events:none;`;
+  box("sheetHead", `${at(x, y, w, head)} border-bottom:1px solid ${INK};`);
   box("sheetN", `${at(x, y + 2, nW, head)} ${hd}`, "no.");
   box("sheetW", `${at(x + nW, y + 2, cW, head)} ${hd}`, "white");
   box("sheetB", `${at(x + nW + cW, y + 2, cW, head)} ${hd}`, "black");
   y += head;
   const shown = Math.min(fit, Math.max(rows, 1) - first);
-  box("sheetBody", `${at(x, y, w, Math.max(shown, 1) * rh)} border-bottom:1px solid ${INK};`);
+  box("sheetBody", `${at(x, y, w, Math.max(shown, 1) * rh)} border-bottom:1px solid ${RULE};`);
   for (let r = 0;r < shown; r++) {
     const row = first + r, yy = y + r * rh;
-    box("n" + r, `${at(x, yy, nW, rh)} font:700 12px serif; color:${INK_SOFT}; display:flex; align-items:center; justify-content:center; border-right:1px solid ${RULE}; border-bottom:1px solid ${RULE};`, String(p0.full + row));
+    box("n" + r, `${at(x, yy, nW, rh)} font:400 13px ${SANS}; color:${INK_SOFT}; display:flex; align-items:center; justify-content:center; border-bottom:1px solid ${RULE};`, String(p0.full + row));
     for (let c = 0;c < 2; c++) {
       const i = row * 2 + c - off, key = `c${r}_${c}`, cx = x + nW + c * cW;
       if (i < 0 || i >= line.length)
         continue;
       const here = i === cursor - 1, gr = grade(i);
-      const b = box(key, `${at(cx, yy, cW, rh)} display:flex; align-items:center; padding-left:${small ? 22 : 26}px; font:${here ? 700 : 400} ${small ? 14 : 15}px serif; color:${INK}; background:${here ? "rgba(211,154,20,.35)" : "transparent"}; border-bottom:1px solid ${RULE}; border-right:1px solid ${RULE}; white-space:nowrap; overflow:hidden; &:hover { background:rgba(211,154,20,.2) }`, line[i].san, { press: true });
+      const b = box(key, `${at(cx, yy, cW, rh)} display:flex; align-items:center; padding-left:${small ? 22 : 26}px; font:${here ? 600 : 400} ${small ? 14 : 16}px ${SANS}; color:${here ? PLUM : INK}; background:${here ? "rgba(110,42,87,.09)" : "transparent"}; border-bottom:1px solid ${RULE}; white-space:nowrap; overflow:hidden; &:hover { background:rgba(110,42,87,.05) }`, line[i].san, { press: true });
       if (b.press.pressed)
         goto(i + 1);
+      tip(cx, yy, cW, rh, `${cap0(sanWords(line[i].san))}${gr.g.word !== "…" ? `: ${gr.g.word}` : ""}`);
       const d = small ? 8 : 9;
       box(key + "d", `${at(cx + 8, yy + rh / 2 - d / 2, d, d)} ${gr.g.diamond} transform:rotate(45deg); pointer-events:none;`);
     }
