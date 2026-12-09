@@ -26,7 +26,7 @@ let engineSide = -1, engineSince = 0;
 let note = "", noteUntil = 0;
 let tabsOpen = false;
 let mode = "lobby", strength = 3, peek = false, guess = null, drill = -1, puzzles = [], puzzleAt = -1;
-const MODES = [["lobby", "quick game"], ["learn", "learn"], ["basics", "basics"], ["mates", "mates"], ["tactics", "puzzles"], ["lessons", "ideas"], ["analyze", "analysis"], ["play", "board"], ["openings", "openings"], ["guess", "guess"], ["puzzles", "your slips"], ["endgame", "endgames"], ["vision", "vision"], ["blind", "blindfold"], ["setup", "editor"], ["judge", "judge it"]];
+const MODES = [["lobby", "quick game"], ["learn", "learn"], ["basics", "basics"], ["mates", "mates"], ["tactics", "puzzles"], ["lessons", "ideas"], ["analyze", "analysis"], ["play", "board"], ["openings", "openings"], ["guess", "guess"], ["puzzles", "your slips"], ["endgame", "endgames"], ["vision", "vision"], ["blind", "blindfold"], ["setup", "editor"], ["judge", "judge it"], ["words", "words"]];
 let branches = [], judge = null;
 let playOver = "", hintsLeft = 3, persona = 0, adaptive = false, friend = false, youSide = 0, premove = null, premoveFrom = -1, gameScored = false, lowTick = -1;
 let preview = null, showControl = false, coords = true, theme = 0, focus = false, studies = [], repertoire = new Set, mineOnly = false, bookSeen = new Set;
@@ -53,8 +53,8 @@ const PIECE_SETS = [
 ];
 const NAGS = ["", "!", "?", "!!", "??", "!?", "?!"];
 let muted = false, setup = null, more = false;
-const MODE_TIPS = { lobby: "pick a time control and play: the quick pairing grid", basics: "how each piece moves: collect the dots, then knight routes", mates: "six classic checkmate patterns, one position each", tactics: "themed puzzles, puzzle rush, streak and the daily puzzle, with a puzzle rating", learn: "your contents page: every skill, your progress, what to do next", lessons: "ten tactics and endgame ideas, one position each to solve", analyze: "any position or game: the engine reads it and grades every move", play: "a game against the engine at five strengths, with clocks", openings: "drill 30 named opening lines until they're automatic", guess: "paste a master's game and guess each of their moves", puzzles: "your own mistakes, back as puzzles to fix", endgame: "six key endings to win or hold against the engine", vision: "tap the named square: learn the board's coordinates", blind: "play with the pieces hidden, to train calculation", setup: "place pieces to build any position", judge: "say who stands better, then see the engine's verdict" };
-const TAB_GROUPS = [["play", ["lobby", "play", "blind"]], ["puzzles", ["tactics", "puzzles", "mates"]], ["learn", ["learn", "basics", "lessons", "openings", "endgame", "vision", "guess", "judge"]], ["tools", ["analyze", "setup"]]];
+const MODE_TIPS = { words: "every chess word the coach names, lit as you meet it in your games", lobby: "pick a time control and play: the quick pairing grid", basics: "how each piece moves: collect the dots, then knight routes", mates: "six classic checkmate patterns, one position each", tactics: "themed puzzles, puzzle rush, streak and the daily puzzle, with a puzzle rating", learn: "your contents page: every skill, your progress, what to do next", lessons: "ten tactics and endgame ideas, one position each to solve", analyze: "any position or game: the engine reads it and grades every move", play: "a game against the engine at five strengths, with clocks", openings: "drill 30 named opening lines until they're automatic", guess: "paste a master's game and guess each of their moves", puzzles: "your own mistakes, back as puzzles to fix", endgame: "six key endings to win or hold against the engine", vision: "tap the named square: learn the board's coordinates", blind: "play with the pieces hidden, to train calculation", setup: "place pieces to build any position", judge: "say who stands better, then see the engine's verdict" };
+const TAB_GROUPS = [["play", ["lobby", "play", "blind"]], ["puzzles", ["tactics", "puzzles", "mates"]], ["learn", ["learn", "basics", "lessons", "openings", "endgame", "vision", "guess", "judge", "words"]], ["tools", ["analyze", "setup"]]];
 const PIECE_LETTER = { N: "knight", B: "bishop", R: "rook", Q: "queen", K: "king" };
 function sanWords(san) {
   if (!san)
@@ -1294,6 +1294,217 @@ function explain(i) {
     parts.push(`${b.pv.slice(0, 3).join(" ")} kept it`);
   return parts.join("; ") + ".";
 }
+const LINGO = {
+  checkmate: "the king is in check and has no way out. game over.",
+  "double check": "two pieces give check at once. only a king move answers it.",
+  "discovered check": "a piece steps aside and the one behind it gives check.",
+  castling: "the king steps two squares toward a rook, which hops over it. safety and a rook in play, in one move.",
+  "en passant": "a pawn that jumped two squares past an enemy pawn can be taken as if it moved one.",
+  promotion: "a pawn reaching the last rank becomes a queen, rook, bishop or knight.",
+  underpromotion: "promoting to something other than a queen, usually to dodge stalemate or to fork.",
+  fork: "one piece attacks two at once. only one can be saved.",
+  pin: "a piece can't move without exposing something more valuable behind it.",
+  "absolute pin": "the piece behind is the king, so the pinned piece can't legally move at all.",
+  skewer: "a pin backwards: the valuable piece in front must move, and the one behind falls.",
+  fianchetto: "a bishop on the long diagonal from b2, g2, b7 or g7, behind a pawn pushed one square.",
+  trade: "taking a piece that can take back the same value. the material stays level.",
+  "free piece": "a capture of something nothing defended. pure profit.",
+  developing: "bringing a knight or bishop off the back rank so it joins the game.",
+  "taking the center": "a pawn on d4, e4, d5 or e5: the middle squares control the board.",
+  "passed pawn": "no enemy pawn can stop it on its file or the files beside. push it.",
+  "open file": "a rook on a file with no pawns on it, free to run its length.",
+  outpost: "a knight deep in enemy land, guarded by a pawn and safe from theirs.",
+  check: "an attack on the king. it must be answered at once."
+};
+const lingoSeen = new Set;
+const wordsMet = new Set;
+let wordsNew = "", wordsNewAt = -9;
+storage.read("words").then((v) => {
+  try {
+    for (const w of JSON.parse(v || "[]"))
+      if (LINGO[w])
+        wordsMet.add(w);
+  } catch (e) {}
+}).catch(() => {});
+function meetWord(w) {
+  if (wordsMet.has(w))
+    return;
+  wordsMet.add(w);
+  wordsNew = w;
+  wordsNewAt = clock();
+  storage.write("words", JSON.stringify([...wordsMet])).catch?.(() => {});
+}
+function wordsPage(x, y, w, h, small) {
+  const ks = Object.keys(LINGO), cols = w > 520 ? 2 : 1, per = Math.ceil(ks.length / cols), cw = (w - (cols - 1) * 14) / cols, rh = Math.max(small ? 30 : 24, Math.min(54, h / per));
+  ks.forEach((k, i) => {
+    const c = Math.floor(i / per), rx = x + c * (cw + 14), ry = y + i % per * rh, met = wordsMet.has(k), fresh = k === wordsNew && clock() - wordsNewAt < 6, two = rh >= 40;
+    box("wd" + i, `${at(rx, ry, cw, rh)} border-bottom:1px solid ${RULE}; background:${fresh ? "rgba(27,120,208,.10)" : "transparent"}; transition:background 1s; pointer-events:none;`);
+    box("wdN" + i, `${at(rx + 4, ry + (two ? 4 : 0), two ? cw - 8 : 150, two ? 18 : rh)} display:flex; align-items:center; gap:6px; font:600 ${small ? 11 : 12}px ${SANS}; text-transform:uppercase; letter-spacing:.06em; color:${met ? PLUM : "#b9b4ac"}; white-space:nowrap; pointer-events:none;`, (met ? "● " : "○ ") + k);
+    box("wdD" + i, `${at(two ? rx + 4 : rx + 154, two ? ry + 22 : ry, two ? cw - 8 : cw - 158, two ? rh - 24 : rh)} display:flex; align-items:${two ? "flex-start" : "center"}; font:${met ? "" : "italic "}${small ? 11.5 : 12.5}px ${met ? SANS : SANS_ITALIC}; line-height:1.3; color:${met ? BROWN : "#b9b4ac"}; overflow:hidden; ${two ? "" : "white-space:nowrap; text-overflow:ellipsis;"} pointer-events:none;`, LINGO[k]);
+    tip(rx, ry, cw, rh, `${k}: ${LINGO[k]}`);
+  });
+}
+function attacksFrom(b, sq) {
+  const v = b[sq], t = v & 7, side = v >> 3, out = [];
+  const step = (ds, slide) => {
+    for (const d of ds) {
+      let s = sq + d;
+      while (!(s & 136)) {
+        out.push(s);
+        if (!slide || b[s])
+          break;
+        s += d;
+      }
+    }
+  };
+  if (t === 1)
+    for (const d of side ? [-15, -17] : [15, 17]) {
+      const s = sq + d;
+      if (!(s & 136))
+        out.push(s);
+    }
+  if (t === 2)
+    step([33, 31, 18, 14, -33, -31, -18, -14], false);
+  if (t === 3 || t === 5)
+    step([17, 15, -17, -15], true);
+  if (t === 4 || t === 5)
+    step([1, -1, 16, -16], true);
+  if (t === 6)
+    step([1, -1, 16, -16, 17, 15, -17, -15], false);
+  return out;
+}
+function lingoOf(i) {
+  const mv = line[i];
+  if (!mv)
+    return null;
+  if (mv.lingo !== undefined)
+    return mv.lingo;
+  const before = positionAt(i), m = mv.m, f = mFrom(m), t = mTo(m), fl = m >> 17 & 15, piece = before.b[f], type = piece & 7, us = piece >> 3, them = us ^ 1;
+  const cap = before.b[t], after = positionAt(i + 1), b = after.b, ksq = after.king[them], rank = (s) => s >> 4, file = (s) => s & 7;
+  const hits = attacksFrom(b, t), V = [0, 1, 3, 3, 5, 9, 100];
+  const defended = (sq) => after.attacked(sq, them), guarded = (sq) => {
+    const keep = b[sq];
+    b[sq] = 0;
+    const g = after.attacked(sq, them);
+    b[sq] = keep;
+    return g;
+  };
+  let word = null;
+  const checkers = [];
+  for (let s = 0;s < 120; s++) {
+    if (s & 136) {
+      s += 7;
+      continue;
+    }
+    if (b[s] && b[s] >> 3 === us && attacksFrom(b, s).includes(ksq))
+      checkers.push(s);
+  }
+  if (/#/.test(mv.san))
+    word = "checkmate";
+  else if (checkers.length > 1)
+    word = "double check";
+  else if (checkers.length === 1 && checkers[0] !== t)
+    word = "discovered check";
+  else if (fl & 4)
+    word = "castling";
+  else if (fl & 2)
+    word = "en passant";
+  else if (mPromo(m))
+    word = mPromo(m) === 5 ? "promotion" : "underpromotion";
+  if (!word && type !== 6) {
+    const tg = hits.filter((s) => b[s] && b[s] >> 3 === them && ((b[s] & 7) === 6 || V[b[s] & 7] > V[type] || !guarded(s)) && (b[s] & 7) !== 1);
+    if (tg.length >= 2 && !(defended(t) && !after.attacked(t, us) && V[type] > 1))
+      word = "fork";
+  }
+  if (!word && cap)
+    word = (cap & 7) === type || V[cap & 7] === V[type] ? defended(t) ? "trade" : "free piece" : !before.attacked(t, them) ? "free piece" : null;
+  if (!word && type >= 3 && type <= 5) {
+    const ds = type === 3 ? [17, 15, -17, -15] : type === 4 ? [1, -1, 16, -16] : [17, 15, -17, -15, 1, -1, 16, -16];
+    for (const d of ds) {
+      let s = t + d, first = -1;
+      while (!(s & 136) && !b[s])
+        s += d;
+      if (s & 136 || b[s] >> 3 !== them)
+        continue;
+      first = s;
+      s += d;
+      while (!(s & 136) && !b[s])
+        s += d;
+      if (s & 136 || b[s] >> 3 !== them)
+        continue;
+      const a = b[first] & 7, c = b[s] & 7;
+      if (c === 6) {
+        word = "absolute pin";
+        break;
+      }
+      if (V[c] > V[a] && V[c] > V[type]) {
+        word = "pin";
+        break;
+      }
+      if (a === 6 || V[a] > V[c] && V[a] > V[type] && c !== 1) {
+        word = "skewer";
+        break;
+      }
+    }
+  }
+  if (!word && type === 3 && [17, 22, 97, 102].includes(t)) {
+    const pawnSq = us ? file(t) === 1 ? 81 : 86 : file(t) === 1 ? 33 : 38;
+    if (b[pawnSq] === (1 | us << 3))
+      word = "fianchetto";
+  }
+  if (!word && type === 1) {
+    const r = us ? 7 - rank(t) : rank(t);
+    if ([51, 52, 67, 68].includes(t) && i < 12)
+      word = "taking the center";
+    else if (r >= 4) {
+      let free = true;
+      for (let df = -1;df <= 1 && free; df++) {
+        const ff = file(t) + df;
+        if (ff < 0 || ff > 7)
+          continue;
+        for (let rr = rank(t) + (us ? -1 : 1);rr >= 0 && rr <= 7; rr += us ? -1 : 1)
+          if (b[rr * 16 + ff] === (1 | them << 3)) {
+            free = false;
+            break;
+          }
+      }
+      if (free)
+        word = "passed pawn";
+    }
+  }
+  if (!word && type === 2) {
+    const r = us ? 7 - rank(t) : rank(t), behind = us ? 16 : -16, guard = [t + behind - 1, t + behind + 1].some((s) => !(s & 136) && b[s] === (1 | us << 3));
+    let safe = true;
+    for (const df of [-1, 1]) {
+      const ff = file(t) + df;
+      if (ff < 0 || ff > 7)
+        continue;
+      for (let rr = rank(t) + (us ? -1 : 1);rr >= 0 && rr <= 7; rr += us ? -1 : 1)
+        if (b[rr * 16 + ff] === (1 | them << 3))
+          safe = false;
+    }
+    if (r >= 4 && r <= 5 && guard && safe)
+      word = "outpost";
+  }
+  if (!word && type === 4) {
+    let open = true;
+    for (let rr = 0;rr < 8; rr++)
+      if ((b[rr * 16 + file(t)] & 7) === 1)
+        open = false;
+    if (open && file(f) !== file(t))
+      word = "open file";
+  }
+  if (!word && (type === 2 || type === 3) && rank(f) === (us ? 7 : 0) && i < 20)
+    word = "developing";
+  if (!word && checkers.length)
+    word = "check";
+  if (word) {
+    mv.lingoFirst = !lingoSeen.has(word);
+    lingoSeen.add(word);
+    meetWord(word);
+  }
+  return mv.lingo = word;
+}
 function hanging(p) {
   const out = [];
   for (let sq = 0;sq < 120; sq++) {
@@ -1407,6 +1618,10 @@ function bottomLine(e, end) {
   }
   if (mode === "lobby")
     return L2("quick pairing", mySeek ? "waiting for an opponent…" : "tap a time to play someone here. the computer is below.");
+  if (mode === "words") {
+    const k = Object.keys(LINGO).length;
+    return L2(`chess words: ${wordsMet.size} of ${k}`, wordsMet.size >= k ? "you've met every one." : "each lights up the first time it happens in a game of yours.", wordsMet.size >= k ? GREEN : PLUM);
+  }
   if (mode === "learn") {
     const nx = nextSkill();
     return L2(`next up: ${nx.name.toLowerCase()}`, `${nx.what}.`);
@@ -2387,6 +2602,10 @@ function panel(e, end) {
     learnHome(px, y, pw, L.py + L.ph - y, small);
     return;
   }
+  if (mode === "words") {
+    wordsPage(px, y, pw, L.py + L.ph - y, small);
+    return;
+  }
   if (mode === "vision")
     return;
   if (mode === "basics" && basics) {
@@ -2579,6 +2798,16 @@ function panel(e, end) {
         play(SFX_TICK, 0.5);
       }
       y += coachH + gap;
+    }
+    const lw0 = cursor > 0 && !retry ? lingoOf(cursor - 1) : null;
+    if (lw0) {
+      const first = line[cursor - 1].lingoFirst;
+      const ww = lw0.length * (small ? 8 : 8.8) + 8, ly = y - gap + 2, anim = `animation:lingoIn .35s ease-out; @keyframes lingoIn { from { opacity:0; transform:translateY(3px) } to { opacity:1; transform:none } }`;
+      box("lingoW_" + lw0, `${at(px, ly, ww, 18)} display:flex; align-items:center; font:600 ${small ? 11 : 12}px ${SANS}; color:${PLUM}; text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; pointer-events:none; ${anim}`, lw0);
+      box("lingoD", `${at(px + ww, ly, pw - ww, 18)} display:flex; align-items:center; font:italic ${small ? 12 : 13}px ${SANS_ITALIC}; color:${INK_SOFT}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none;`, first ? LINGO[lw0] : "");
+      if (!first)
+        tip(px, y - gap + 2, pw, 18, `${lw0}: ${LINGO[lw0]}`);
+      y += 18 + gap;
     }
   }
   const bh = sheet ? small ? 30 : 26 : small ? 32 : 30, labels = [
