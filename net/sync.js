@@ -8,7 +8,9 @@ const dec = new TextDecoder();
 const auth = new NostrAuth({ nostrTools: NostrTools, storage: localStorage });
 if (!auth.loadFromStorage()) auth.generateKey();
 const myId = auth.pubkey;
-const myName = localStorage.getItem("chesshelper.name") || "guest " + myId.slice(0, 4);
+const urlName = (new URLSearchParams(location.search).get("name") || "").trim().replace(/\s+/g, " ").slice(0, 24);
+if (urlName) localStorage.setItem("chesshelper.name", urlName);
+const myName = urlName || localStorage.getItem("chesshelper.name") || "guest " + myId.slice(0, 4);
 
 const players = new Map();
 const playerObjects = new WeakSet();

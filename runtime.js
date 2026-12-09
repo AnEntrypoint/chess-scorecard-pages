@@ -36,8 +36,10 @@ function makeBox(spec) {
   el.addEventListener("click", () => pendingPress.add(el));
   if (spec.press) el.style.cursor = "pointer";
   stage.appendChild(el);
+  let lastCss = "";
   const box = {
-    set style(css) { sheet.replaceSync(compile(id, css)); },
+    set style(css) { if (css !== lastCss) { lastCss = css; sheet.replaceSync(compile(id, css)); } },
+    get style() { return lastCss; },
     get text() { return spec.textInput ? el.value : el.textContent; },
     set text(value) { if (spec.textInput) el.value = value; else el.textContent = value; },
   };
@@ -96,6 +98,7 @@ addEventListener("pointerup", (e) => {
   physicalDown = false;
 });
 addEventListener("pointercancel", () => { physicalDown = false; });
+addEventListener("wheel", (e) => { pointer.wheel += Math.sign(e.deltaY || e.deltaX) || 0; e.preventDefault(); }, { passive: false });
 addEventListener("contextmenu", (e) => e.preventDefault());
 addEventListener("blur", () => { physicalDown = false; });
 requestAnimationFrame(frame);

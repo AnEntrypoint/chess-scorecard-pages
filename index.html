@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Chess Scorecard</title>
-<link rel="icon" href="data:,">
-<meta name="description" content="A chess assistant on a scorecard: play or paste a position, see the best move pencilled in, the top three lines, an eval bar and a grade on every move.">
+<title>I-Chess — chess with a coach: play, puzzles, lessons, analysis</title>
+<meta name="description" content="I-Chess: play the computer or a friend, solve puzzles, drill openings and endgames, and review every move with engine grades. Free in your browser, multiplayer included.">
+<meta name="theme-color" content="#edebe9">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:title" content="I-Chess — chess with a coach">
+<meta property="og:description" content="Play, puzzles, lessons and analysis with a live engine reading every position. Multiplayer in the browser, nothing to install.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f0d9b5'/%3E%3Cpath d='M0 0h8v8H0zM8 8h8v8H8z' fill='%23a9713f'/%3E%3C/svg%3E">
+<link rel="modulepreload" href="./main.js">
 <style>
-html, body { margin: 0; height: 100%; overflow: hidden; background: #f3ead3; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #edebe9; overscroll-behavior: none; }
 #glass { position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 #glass > * { position: absolute; box-sizing: border-box; }
 @font-face { font-family: "assets/value.29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031.ttf"; src: url("assets/value.29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031.ttf") format("truetype"); font-weight: 100 900; font-style: normal; }
@@ -19,6 +25,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f3ead3; ove
 </head>
 <body>
 <div id="glass"></div>
+<noscript><div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#edebe9;color:#333;font:16px system-ui,sans-serif;text-align:center;padding:24px"><p>I-Chess needs JavaScript to run the board and the engine.<br>Please enable it and reload.</p></div></noscript>
 <script src="./runtime.js"></script>
 <script type="module" src="./main.js"></script>
 </body>

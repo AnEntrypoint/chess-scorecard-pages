@@ -16,3 +16,4 @@ This folder is the GitHub Pages build of @lanmower/chess-scorecard. It runs enti
 - Limits: connections take roughly 10-60 seconds to establish, and a peer behind a strict NAT may not connect without TURN. The Spawn server features (achievements, trophies stored per player) are not ported; trophy.js, milestone.js and fan.yml are not copied.
 - view.js (the camera) is not ported: it has no effect on a flat page.
 - Serve the folder root over http(s). For GitHub Pages, publish this folder as the root of the gh-pages branch (.nojekyll is present so files are served as written).
+- The display name can also be set with ?name=... in the URL (kept in localStorage). Run scripts/validate.sh to check syntax, engine perft, puzzle and book data, and sync drift in one pass.
