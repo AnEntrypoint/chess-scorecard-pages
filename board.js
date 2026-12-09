@@ -23,18 +23,19 @@ let flipped = false, selected = -1, dragging = false, dragFrom = -1, promo = nul
 let engineSide = -1, engineSince = 0;
 let note = "", noteUntil = 0;
 let mode = "learn", strength = 3, peek = false, guess = null, drill = -1, puzzles = [], puzzleAt = -1;
-const MODES = [["learn", "learn"], ["analyze", "analyze"], ["play", "play"], ["openings", "openings"], ["guess", "guess"], ["puzzles", "puzzles"], ["endgame", "endgames"], ["vision", "vision"], ["blind", "blindfold"], ["setup", "setup"], ["judge", "judge it"]];
+const MODES = [["learn", "learn"], ["lessons", "ideas"], ["analyze", "analyze"], ["play", "play"], ["openings", "openings"], ["guess", "guess"], ["puzzles", "puzzles"], ["endgame", "endgames"], ["vision", "vision"], ["blind", "blindfold"], ["setup", "setup"], ["judge", "judge it"]];
 let branches = [], judge = null;
 let muted = false, setup = null;
-const stats = { puzzles: 0, puzzleTries: 0, vision: 0, openings: new Set, openMiss: 0, endgames: new Set, judge: [0, 0], guess: [0, 0], blind: 0, best: 0, played: 0 };
+const stats = { lessons: new Set, puzzles: 0, puzzleTries: 0, vision: 0, openings: new Set, openMiss: 0, endgames: new Set, judge: [0, 0], guess: [0, 0], blind: 0, best: 0, played: 0 };
 const SKILLS = [
+  { k: "lessons", name: "Ideas", what: "ten ideas every player uses, each a position to solve", prog: () => [stats.lessons.size, 10, `${stats.lessons.size} of 10 learned`] },
   { k: "openings", name: "Openings", what: "drill 30 book lines until they're automatic", prog: () => [stats.openings.size, 30, `${stats.openings.size} of 30 lines`] },
-  { k: "puzzles", name: "Tactics", what: "your own mistakes, back as puzzles", prog: () => [stats.puzzles, 10, stats.puzzleTries ? `${stats.puzzles} solved of ${stats.puzzleTries}` : "play or paste a game first"] },
+  { k: "puzzles", name: "Tactics", what: "your own mistakes, back as puzzles", prog: () => [stats.puzzles, 10, stats.puzzleTries ? `${stats.puzzles} solved of ${stats.puzzleTries}` : "needs a game"] },
   { k: "endgame", name: "Endgames", what: "six endings every player must win or hold", prog: () => [stats.endgames.size, 6, `${stats.endgames.size} of 6 mastered`] },
   { k: "vision", name: "Board vision", what: "name a square, find it, 30 seconds", prog: () => [stats.vision, 25, stats.vision ? `best ${stats.vision} squares` : "not tried yet"] },
   { k: "blind", name: "Calculation", what: "play with the pieces hidden", prog: () => [stats.blind, 40, `${stats.blind} blind moves`] },
   { k: "judge", name: "Evaluation", what: "call who's better before the engine does", prog: () => [stats.judge[0], 15, stats.judge[1] ? `${stats.judge[0]} of ${stats.judge[1]} right` : "not tried yet"] },
-  { k: "guess", name: "Master games", what: "paste a game, guess every move", prog: () => [stats.guess[0], 20, stats.guess[1] ? `${stats.guess[0]} of ${stats.guess[1]} guessed` : "paste a PGN first"] },
+  { k: "guess", name: "Master games", what: "paste a game, guess every move", prog: () => [stats.guess[0], 20, stats.guess[1] ? `${stats.guess[0]} of ${stats.guess[1]} guessed` : "needs a PGN"] },
   { k: "play", name: "Play & review", what: "play the engine, then review every move", prog: () => [stats.best, 40, stats.played ? `${stats.best} best moves of ${stats.played}` : "no games yet"] }
 ];
 const nextSkill = () => SKILLS.map((sk) => {
@@ -55,6 +56,29 @@ const DRILLS = [
   { name: "Lucena", fen: "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1", goal: "build the bridge and queen" },
   { name: "Philidor hold", fen: "4k3/R7/8/3KP3/8/8/8/r7 b - - 0 1", goal: "black to move: hold the draw" }
 ];
+const LESSONS = [
+  { name: "Fork", idea: "one piece attacks two at once. knights fork best: they hop, and nothing blocks them.", fen: "r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", ok: ["Nc7+"], why: "Nc7+ checks the king and hits the rook. the king steps away, the rook falls." },
+  { name: "Pin", idea: "a piece that can't move without exposing something bigger behind it is pinned.", fen: "6k1/6pp/8/3q4/8/1P6/P4PPP/5BK1 w - - 0 1", ok: ["Bc4"], why: "Bc4 pins the queen to the king. she can only take the bishop, and b3 takes her back." },
+  { name: "Skewer", idea: "a pin turned around: attack the big piece in front, take the one behind once it moves.", fen: "3q4/8/8/3k4/8/8/4K3/7R w - - 0 1", ok: ["Rd1+"], why: "Rd1+ checks along the file. the king has to step off it, and the rook takes the queen on d8." },
+  { name: "Discovered attack", idea: "move one piece out of the way and the piece behind it attacks. the one that moved gets a free hit.", fen: "4k3/8/8/7q/8/8/4N3/4R1K1 w - - 0 1", ok: ["Nf4+", "Ng3+"], why: "the knight steps aside: the rook checks the king, the knight hits the queen. black can't deal with both." },
+  { name: "Back rank", idea: "a king behind its own unmoved pawns has no air. a rook or queen on the last rank mates.", fen: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", ok: ["Ra8#"], why: "Ra8#: the pawns on f7, g7 and h7 box their own king in. give your king a square (h3 or g3) before this happens to you." },
+  { name: "Smothered mate", idea: "a king walled in by its own pieces can be mated by a single knight.", fen: "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", ok: ["Nf7#"], why: "Nf7#: the rook and pawns take every square the king could use. the knight's check can't be blocked." },
+  { name: "Passed pawn", idea: "a pawn no enemy pawn can stop must be pushed. the further it runs, the more it costs them.", fen: "8/5k2/8/1P6/8/8/5K2/8 w - - 0 1", ok: ["b6"], why: "b6! the black king is too far away to catch it. count the squares: it queens first." },
+  { name: "Opposition", idea: "in king-and-pawn endings, the king in front of the pawn wins. take the square ahead of it.", fen: "8/8/4k3/8/4P3/4K3/8/8 w - - 0 1", ok: ["Kd4", "Kf4"], why: "the king goes ahead of the pawn, not behind it. now black's king gets pushed back and the pawn walks through." },
+  { name: "The square", idea: "draw a square from the pawn to its queening rank. if the enemy king can't step into it, the pawn queens alone.", fen: "8/8/8/6k1/P7/8/8/6K1 w - - 0 1", ok: ["a5"], why: "a5: the square is now a5 to d8, and the king on g5 can't get into it. run, pawn." },
+  { name: "Take what's free", idea: "before anything clever, count: is something of theirs attacked and not defended?", fen: "rn1qkbnr/ppp2ppp/8/3pp3/6b1/5N1P/PPPPPPP1/RNBQKB1R w KQkq - 0 1", ok: ["hxg4"], why: "hxg4 wins a whole bishop. black put it where a pawn could take it. always check what's hanging first." }
+];
+let lesson = 0, lessonTries = 0;
+function openLesson(i) {
+  lesson = (i + LESSONS.length) % LESSONS.length;
+  lessonTries = 0;
+  const l = LESSONS[lesson];
+  reset(l.fen);
+  hints = true;
+  hintPly = -1;
+  flipped = pos.side === 1;
+  say(`${l.name}: ${l.idea}`, 8);
+}
 const STRENGTHS = [null, { depth: 1, slack: 300, name: "beginner" }, { depth: 2, slack: 140, name: "casual" }, { depth: 4, slack: 60, name: "club" }, { depth: 6, slack: 20, name: "strong" }, { depth: 99, slack: 0, name: "max" }];
 let retry = null;
 let hints = false, hintPly = -1, multi = 3;
@@ -174,6 +198,20 @@ function playMove(m) {
       guess.alsoGood++;
     m = real.m;
     guess.reply = clock();
+  }
+  if (mode === "lessons" && cursor === 0 && !line.length) {
+    const l = LESSONS[lesson], mine = pos.san(m, legal);
+    lessonTries++;
+    if (!l.ok.includes(mine)) {
+      say(`${mine} isn't the idea. ${lessonTries >= 2 ? `hint: a ${NAMES[pos.b[mFrom(pos.parse(l.ok[0]))] & 7]} moves. ` : ""}${l.idea}`, 6);
+      play(SFX_CHECK, 0.5);
+      selected = -1;
+      return;
+    }
+    stats.lessons.add(lesson);
+    say(`yes! ${l.why}`, 10);
+    play(SFX_END, 0.6);
+    hints = false;
   }
   if (retry && cursor === retry.ply) {
     const e = retry.evals[retry.ply], best = e.lines[0], own = e.lines.find((l) => l.move === m);
@@ -321,7 +359,9 @@ function setMode(k) {
     nextJudge();
   } else if (k === "learn") {
     hints = false;
-  } else if (k === "blind")
+  } else if (k === "lessons")
+    openLesson(lesson);
+  else if (k === "blind")
     say("pieces hidden. type moves or tap squares. peek if lost", 4);
   else if (k === "endgame") {
     if (drill < 0)
@@ -804,6 +844,10 @@ function bottomLine(e, end) {
   const top = e?.lines?.[0], veiled = hints && hintPly !== cursor, mover = pos.side ? "black" : "white";
   if (end)
     return { text: `game over: ${end}.`, color: INK };
+  if (mode === "lessons") {
+    const l = LESSONS[lesson];
+    return line.length ? { text: `${l.name}: solved. press next idea.`, color: "#2e7d48" } : { text: `${l.name}: ${l.idea} ${pos.side ? "black" : "white"} to play.`, color: INK };
+  }
   if (mode === "learn") {
     const nx = nextSkill();
     return { text: `next up: ${nx.name.toLowerCase()}. ${nx.what}.`, color: INK };
@@ -873,7 +917,7 @@ function hideRest() {
 }
 const at = (x, y, w, h) => `position:absolute; left:${Math.round(x)}px; top:${Math.round(y)}px; width:${Math.round(w)}px; height:${Math.round(h)}px;`;
 function button(key, x, y, w, h, label, on = false, size = 13) {
-  const b = box(key, `${at(x, y, w, h)} display:flex; align-items:center; justify-content:center; font:600 ${size}px serif; color:${on ? PAPER : INK}; background:${on ? INK : "rgba(255,255,255,.35)"}; border:1.5px solid ${INK}; border-radius:7px; box-shadow:0 2px 0 rgba(75,59,120,${on ? 0.45 : 0.22}); white-space:nowrap; overflow:hidden; transition:background .12s, transform .08s; &:hover { background:${on ? INK : "rgba(211,154,20,.25)"} } &:active { background:${TURMERIC}; color:${INK}; transform:translateY(2px); box-shadow:none }`, label, { press: true });
+  const b = box(key, `${at(x, y, w, h)} display:flex; align-items:center; justify-content:center; font:600 ${size}px serif; color:${on ? PAPER : INK}; background:${on ? INK : "transparent"}; border:1px solid ${INK}; border-radius:2px; white-space:nowrap; overflow:hidden; transition:background .12s; &:hover { background:${on ? INK : "rgba(211,154,20,.18)"} } &:active { background:${TURMERIC}; color:${INK} }`, label, { press: true });
   return b.press.pressed;
 }
 let L = null;
@@ -973,7 +1017,7 @@ function frame() {
   threatWork();
   L = layout();
   const { sq, bx, by } = L, end = pos.outcome();
-  box("paper", `position:absolute; left:0; top:0; width:100%; height:100%; background-color:${PAPER}; background-image:radial-gradient(ellipse at 50% 40%, rgba(255,250,235,0) 55%, rgba(110,90,60,.16) 100%), repeating-linear-gradient(180deg, transparent 0px, transparent 25px, ${RULE} 25px, ${RULE} 26px);`);
+  box("paper", `position:absolute; left:0; top:0; width:100%; height:100%; background-color:${PAPER}; background-image:repeating-linear-gradient(180deg, transparent 0px, transparent 25px, ${RULE} 25px, ${RULE} 26px);`);
   box("margin", `${at(L.px - 10, 0, 2, canvas.height)} background:rgba(194,65,45,.35);` + (L.wide ? "" : "display:none;"));
   const down = !!pointer.down, s = squareAt(pointer.x, pointer.y);
   if (!promo && cursor === line.length || !promo) {
@@ -1035,8 +1079,8 @@ function frame() {
     ws = /white wins/.test(end) ? MATE : /black wins/.test(end) ? -MATE : 0;
   const share = Math.abs(ws) > MATE - 300 ? ws > 0 ? 1 : 0 : 1 / (1 + Math.exp(-ws / 260));
   const H8 = sq * 8, whiteH = H8 * share;
-  box("bar", `${at(L.barX, by, L.bar, H8)} background:#2b2236; border:1.5px solid ${INK}; border-radius:7px; box-shadow:0 6px 14px rgba(43,34,54,.22);`);
-  box("barWhite", `${at(L.barX, flipped ? by : by + H8 - whiteH, L.bar, whiteH)} background:linear-gradient(90deg, #fffaf0, #efe4c6); border:1.5px solid ${INK}; border-radius:7px; transition: height .5s, top .5s;`);
+  box("bar", `${at(L.barX, by, L.bar, H8)} background:#2b2236; border:1px solid ${INK}; border-radius:2px;`);
+  box("barWhite", `${at(L.barX, flipped ? by : by + H8 - whiteH, L.bar, whiteH)} background:#fbf6e9; border:1px solid ${INK}; border-radius:2px; transition: height .5s, top .5s;`);
   box("barMid", `${at(L.barX - 3, by + H8 / 2 - 1, L.bar + 6, 2)} background:${TURMERIC};`);
   const last = cursor > 0 ? line[cursor - 1].m : 0, legalTo = selected >= 0 ? targets(selected) : [];
   const checked = pos.inCheck() ? pos.king[pos.side] : -1;
@@ -1079,9 +1123,9 @@ function frame() {
     }
     const left = Math.max(0, Math.ceil((vision.ends - clock()) / 1000));
     box("visionTarget", `${at(bx, by + H8 / 2 - sq, H8, sq * 2)} display:flex; align-items:center; justify-content:center; font:700 ${sq * 1.5}px serif; color:rgba(194,65,45,.85); text-shadow:0 2px 0 ${PAPER}; pointer-events:none;`, vision.running ? sqName(vision.target) : `${vision.hits}`);
-    box("visionClock", `${at(bx, by + H8 / 2 + sq, H8, sq * 0.6)} display:flex; justify-content:center; font:700 ${sq * 0.35}px monospace; color:${INK}; pointer-events:none;`, vision.running ? `${left}s · ${vision.hits} found` : `best ${vision.best}. press again in the row`);
+    box("visionClock", `${at(bx, by + H8 / 2 + sq, H8, sq * 0.6)} display:flex; justify-content:center; font:700 ${sq * 0.35}px serif; color:${INK}; pointer-events:none;`, vision.running ? `${left}s · ${vision.hits} found` : `best ${vision.best}. press again in the row`);
   }
-  box("frame", `${at(bx - 4, by - 4, H8 + 8, H8 + 8)} border:4px solid ${INK}; border-radius:4px; box-shadow:0 0 0 2px ${PAPER}, 0 0 0 3px rgba(75,59,120,.35), 0 10px 26px rgba(43,34,54,.28); pointer-events:none;`);
+  box("frame", `${at(bx - 4, by - 4, H8 + 8, H8 + 8)} border:3px solid ${INK}; border-radius:1px; box-shadow:0 0 0 3px ${PAPER}, 0 0 0 4px ${INK}; pointer-events:none;`);
   const pencil = !hints || hintPly === cursor;
   if (e && !end && pencil)
     e.lines.slice(0, multi).forEach((l, i) => arrow("arrow" + i, mFrom(l.move), mTo(l.move), i === 0 ? "rgba(194,65,45,.82)" : "rgba(75,59,120,.42)", i === 0 ? 0.17 : 0.09));
@@ -1155,7 +1199,7 @@ function panel(e, end) {
   const small = !wide, gap = small ? 6 : 9;
   if (L.title) {
     box("title", `${at(L.title.x, L.title.y, L.title.w, 26)} font:700 18px serif; letter-spacing:3px; color:${INK};`, "CHESS SCORECARD");
-    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:italic 12px serif;${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right;`, "chess learning assistant");
+    box("sub", `${at(L.title.x, L.title.y + 4, L.title.w, 20)} font:600 11px serif; letter-spacing:2px; text-transform:uppercase;${L.title.w < 380 ? " display:none;" : ""} color:${BROWN}; text-align:right;`, "chess learning assistant");
   } else {
     box("title", `${at(px, y, pw, 28)} font:700 22px serif; letter-spacing:4px; color:${INK};`, "CHESS SCORECARD");
     box("sub", `${at(px, y + 6, pw, 20)} font:italic 13px serif; color:${BROWN}; text-align:right;`, "chess learning assistant");
@@ -1163,12 +1207,12 @@ function panel(e, end) {
     y += 40;
   }
   const bl = bottomLine(e, end), blh = small ? 40 : 48;
-  box("bluf", `${at(px, y, pw, blh)} display:flex; align-items:center; padding:0 12px 0 14px; font:700 ${small ? 14 : 17}px serif; line-height:1.15; color:${bl.color}; background:linear-gradient(90deg, rgba(255,255,255,.8), rgba(255,255,255,.45)); border:1.5px solid ${INK}; border-left:6px solid ${bl.color}; border-radius:8px; box-shadow:0 3px 0 rgba(75,59,120,.15); overflow:hidden;`, bl.text);
+  box("bluf", `${at(px, y, pw, blh)} display:flex; align-items:center; padding:0 2px; font:700 ${small ? 15 : 18}px serif; line-height:1.15; color:${bl.color}; border-bottom:4px double ${INK}; overflow:hidden;`, bl.text);
   y += blh + 8;
-  const th = small ? 24 : 26, perRow = pw / MODES.length < 92 ? Math.ceil(MODES.length / 2) : MODES.length, tw = pw / perRow;
+  const th = small ? 24 : 26, perRow = pw < 420 ? 4 : pw / MODES.length < 92 ? Math.ceil(MODES.length / 2) : MODES.length, tw = pw / perRow;
   MODES.forEach(([k, label], i) => {
     const on = mode === k, tx = px + i % perRow * tw, ty = y + Math.floor(i / perRow) * (th + 3);
-    const t = box("tab_" + k, `${at(tx, ty, tw - 3, th)} display:flex; align-items:center; justify-content:center; font:${on ? 700 : 600} ${small ? 11 : 13}px serif; color:${on ? PAPER : INK}; background:${on ? INK : "rgba(255,255,255,.5)"}; border:1.5px solid ${INK}; border-top:${on ? `4px solid ${TURMERIC}` : `1.5px solid ${INK}`}; border-radius:8px 8px 2px 2px; box-shadow:${on ? "0 3px 8px rgba(43,34,54,.25)" : "none"}; letter-spacing:.5px; white-space:nowrap; overflow:hidden; &:hover { background:${on ? INK : "rgba(211,154,20,.25)"} }`, label, { press: true });
+    const t = box("tab_" + k, `${at(tx, ty, tw - 3, th)} display:flex; align-items:center; justify-content:center; font:${on ? 700 : 400} ${small ? 12 : 14}px serif; color:${on ? INK : BROWN}; border-bottom:${on ? `3px solid ${PENCIL}` : `1px solid ${RULE}`}; white-space:nowrap; overflow:hidden; &:hover { color:${INK}; border-bottom-color:${TURMERIC} }`, label, { press: true });
     if (t.press.pressed && !on) {
       play(SFX_TICK, 0.5);
       setMode(k);
@@ -1190,7 +1234,7 @@ function panel(e, end) {
     row.push(["threats", threats ? "threats: on" : "threats: off", threats]);
   if (mode === "openings" && book) {
     row.push(["bname", BOOK[book.i][0], false, true]);
-    row.push(["bnext", "next opening ▸"]);
+    row.push(["bnext", "next opening"]);
     row.push(["bside", `you: ${book.side ? "black" : "white"}`]);
   }
   if (mode === "vision" && vision)
@@ -1199,7 +1243,7 @@ function panel(e, end) {
     row.push(["side2", setup.side ? "black to move" : "white to move"]);
     row.push(["sclear", "clear"]);
     row.push(["sstart", "start position"]);
-    row.push(["sgo", "analyze this ▸", true]);
+    row.push(["sgo", "analyze this", true]);
   }
   if (mode === "analyze") {
     const br = branches.filter((b) => b.ply <= cursor);
@@ -1217,10 +1261,16 @@ function panel(e, end) {
     row.push(["peek", peek ? "hide pieces" : "peek", peek]);
   if (mode === "guess" && guess)
     row.push(["gscore", `guessed ${guess.hits} of ${guess.tries}${guess.alsoGood ? `, ${guess.alsoGood} as good` : ""}`, false, true]);
+  if (mode === "lessons") {
+    row.push(["lprev", "previous"]);
+    row.push(["lnum", `${lesson + 1} / ${LESSONS.length}`, false, true]);
+    row.push(["lnext", "next idea"]);
+    row.push(["lagain", "try again"]);
+  }
   if (mode === "puzzles" && puzzles.length) {
-    row.push(["pprev", "◀ puzzle"]);
+    row.push(["pprev", "previous"]);
     row.push(["pnum", `${puzzleAt + 1} / ${puzzles.length}`, false, true]);
-    row.push(["pnext", "puzzle ▶"]);
+    row.push(["pnext", "next puzzle"]);
   }
   if (row.length) {
     let rx = px;
@@ -1297,7 +1347,13 @@ function panel(e, end) {
           } catch (e) {
             say("that position can't stand: " + (e.message || "check the kings"), 5);
           }
-        } else if (k === "pprev")
+        } else if (k === "lprev")
+          openLesson(lesson - 1);
+        else if (k === "lnext")
+          openLesson(lesson + 1);
+        else if (k === "lagain")
+          openLesson(lesson);
+        else if (k === "pprev")
           openPuzzle((puzzleAt + puzzles.length - 1) % puzzles.length);
         else if (k === "pnext")
           openPuzzle((puzzleAt + 1) % puzzles.length);
@@ -1324,7 +1380,7 @@ function panel(e, end) {
     return;
   }
   const ch = small ? 46 : 64;
-  box("card", `${at(px, y, pw, ch)} background:linear-gradient(180deg, rgba(255,255,255,.75), rgba(255,255,255,.45)); border:1.5px solid ${INK}; border-radius:8px; box-shadow:0 3px 0 rgba(75,59,120,.18), 0 8px 18px rgba(43,34,54,.10);`);
+  box("card", `${at(px, y, pw, ch)} border-bottom:1px solid ${INK};`);
   const top = e?.lines[0];
   let big = "…", sub = "reading the position", bestTxt = "";
   if (end) {
@@ -1340,7 +1396,7 @@ function panel(e, end) {
   if (engineSide === pos.side && !end)
     sub = "engine is thinking for " + (pos.side ? "black" : "white");
   const bigW = small ? 92 : 120;
-  box("evalBig", `${at(px + 10, y + (ch - (small ? 30 : 40)) / 2, bigW, small ? 30 : 40)} font:700 ${small ? 26 : 34}px monospace; color:${INK}; letter-spacing:-1px;`, big);
+  box("evalBig", `${at(px + 10, y + (ch - (small ? 30 : 40)) / 2, bigW, small ? 30 : 40)} font:700 ${small ? 28 : 38}px serif; color:${INK};`, big);
   box("evalBest", `${at(px + bigW + 18, y + (small ? 5 : 10), pw - bigW - 130, 22)} font:700 ${small ? 15 : 18}px serif; color:${PENCIL}; white-space:nowrap; overflow:hidden;`, bestTxt);
   box("evalSub", `${at(px + bigW + 18, y + (small ? 25 : 36), pw - bigW - 28, 18)} font:12px serif; color:${BROWN}; white-space:nowrap; overflow:hidden;`, sub);
   const veiled = hints && hintPly !== cursor;
@@ -1349,7 +1405,7 @@ function panel(e, end) {
       hintPly = cursor;
       play(SFX_TICK, 0.5);
     }
-  } else if (top && !end && button("playBest", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "play best ▸"))
+  } else if (top && !end && button("playBest", px + pw - 102, y + (small ? 6 : 10), 92, small ? 24 : 26, "play best"))
     playMove(top.move);
   y += ch + gap;
   const lh = small ? 20 : 24;
@@ -1416,8 +1472,8 @@ function panel(e, end) {
   }
   y += (small ? 32 : 36) + gap;
   const bh = small ? 26 : 28, labels = [
-    ["undo", "◀"],
-    ["redo", "▶"],
+    ["undo", "back"],
+    ["redo", "forward"],
     ["flip", "flip"],
     ["new", "new"],
     ["engine", engineSide < 0 ? "engine plays: off" : engineSide ? "engine plays black" : "engine plays white", engineSide >= 0],
@@ -1511,7 +1567,7 @@ function whiteAt(ply) {
 }
 function review(px, y, pw, small, gap) {
   const gh = small ? 34 : 48, n = line.length + 1, cw = pw / n, mid = gh / 2;
-  box("graph", `${at(px, y, pw, gh)} background:#2b2236; border:1.5px solid ${INK}; border-radius:6px; box-shadow:inset 0 2px 6px rgba(0,0,0,.4), 0 3px 0 rgba(75,59,120,.15);`);
+  box("graph", `${at(px, y, pw, gh)} background:#2b2236; border:1px solid ${INK}; border-radius:2px;`);
   for (let i = 0;i < n; i++) {
     const s = whiteAt(i), share = s === null ? 0.5 : Math.abs(s) > MATE - 300 ? s > 0 ? 1 : 0 : winPct(capped(s)) / 100;
     const wh = Math.max(1, gh * share), here = i === cursor;
@@ -1559,9 +1615,9 @@ function review(px, y, pw, small, gap) {
     return `${pct}%${bits.length ? " " + bits.join(" ") : ""}`;
   };
   const rh = small ? 22 : 24, nb = 98;
-  box("accW", `${at(px, y, (pw - nb - 8) / 2, rh)} display:flex; align-items:center; gap:6px; font:700 ${small ? 12 : 13}px monospace; color:${INK}; white-space:nowrap; overflow:hidden;`, `♔ ${said(0)}`);
-  box("accB", `${at(px + (pw - nb - 8) / 2, y, (pw - nb - 8) / 2, rh)} display:flex; align-items:center; gap:6px; font:700 ${small ? 12 : 13}px monospace; color:${INK}; white-space:nowrap; overflow:hidden;`, `♚ ${said(1)}${pending ? `  · ${pending} to grade` : ""}`);
-  if (button("b_slip", px + pw - nb, y, nb, rh - 2, "next slip ▸", false, 12)) {
+  box("accW", `${at(px, y, (pw - nb - 8) / 2, rh)} display:flex; align-items:center; gap:6px; font:700 ${small ? 12 : 13}px serif; color:${INK}; white-space:nowrap; overflow:hidden;`, `♔ ${said(0)}`);
+  box("accB", `${at(px + (pw - nb - 8) / 2, y, (pw - nb - 8) / 2, rh)} display:flex; align-items:center; gap:6px; font:700 ${small ? 12 : 13}px serif; color:${INK}; white-space:nowrap; overflow:hidden;`, `♚ ${said(1)}${pending ? `  · ${pending} to grade` : ""}`);
+  if (button("b_slip", px + pw - nb, y, nb, rh - 2, "next slip", false, 12)) {
     let to = -1;
     for (let k = 1;k <= line.length; k++) {
       const i = (cursor + k - 1) % line.length, g = grade(i).g;
@@ -1578,23 +1634,23 @@ function review(px, y, pw, small, gap) {
   return y + rh + gap;
 }
 function learnHome(x, y, w, h, small) {
-  const nx = nextSkill(), cols = w > 420 ? 2 : 1, gap = 8, cw = (w - gap * (cols - 1)) / cols, rows = Math.ceil(SKILLS.length / cols);
-  const ch = Math.max(small ? 50 : 58, Math.min(small ? 62 : 84, (h - gap * rows) / rows));
+  const nx = nextSkill(), n = SKILLS.length, wide = w > 360, rh = Math.max(wide ? 40 : 22, Math.min(wide ? 58 : 34, (h - 24) / n));
   SKILLS.forEach((sk, i) => {
-    const cx = x + i % cols * (cw + gap), cy = y + Math.floor(i / cols) * (ch + gap), [a, b, label] = sk.prog(), pct = Math.min(1, a / b), isNext = sk === nx;
-    const card = box("sk" + i, `${at(cx, cy, cw, ch)} background:${isNext ? "linear-gradient(90deg, rgba(211,154,20,.28), rgba(255,255,255,.6))" : "linear-gradient(180deg, rgba(255,255,255,.75), rgba(255,255,255,.45))"}; border:1.5px solid ${INK}; border-left:6px solid ${isNext ? TURMERIC : INK}; border-radius:8px; box-shadow:0 3px 0 rgba(75,59,120,.15); &:hover { background:rgba(211,154,20,.22) } &:active { transform:translateY(2px) }`, "", { press: true });
-    box("skN" + i, `${at(cx + 14, cy + 6, cw - 110, 22)} font:700 ${small ? 14 : 16}px serif; color:${INK}; white-space:nowrap; pointer-events:none;`, sk.name);
-    box("skT" + i, `${at(cx + cw - 96, cy + 8, 86, 18)} font:700 10px serif; letter-spacing:1px; color:${isNext ? BROWN : INK_SOFT}; text-align:right; pointer-events:none;`, isNext ? "NEXT UP ▸" : "START ▸");
-    box("skW" + i, `${at(cx + 14, cy + (small ? 24 : 28), cw - 24, 16)} font:italic ${small ? 11 : 12}px serif; color:${BROWN}; white-space:nowrap; overflow:hidden; pointer-events:none;`, sk.what);
-    const by = cy + ch - 14;
-    box("skB" + i, `${at(cx + 14, by, cw - 130, 6)} background:rgba(75,59,120,.15); border-radius:3px; pointer-events:none;`);
-    box("skF" + i, `${at(cx + 14, by, Math.max(4, (cw - 130) * pct), 6)} background:${pct >= 1 ? "#2e7d48" : TURMERIC}; border-radius:3px; pointer-events:none;`);
-    box("skL" + i, `${at(cx + cw - 112, by - 6, 102, 16)} font:11px monospace; color:${INK}; text-align:right; white-space:nowrap; overflow:hidden; pointer-events:none;`, label);
-    if (card.press.pressed) {
+    const ry = y + i * rh, [a, b, label] = sk.prog(), isNext = sk === nx, done = a >= b;
+    const row = box("sk" + i, `${at(x, ry, w, rh)} border-bottom:1px solid ${RULE}; &:hover { background:rgba(211,154,20,.12) }`, "", { press: true });
+    box("skI" + i, `${at(x, ry, 28, rh)} display:flex; align-items:center; font:400 ${small ? 13 : 15}px serif; color:${INK_SOFT}; pointer-events:none;`, String(i + 1));
+    const nameW = wide ? Math.min(150, w * 0.32) : w - 150;
+    box("skN" + i, `${at(x + 28, ry, nameW, rh)} display:flex; align-items:center; font:700 ${small ? 14 : 17}px serif; color:${INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, sk.name);
+    box("skW" + i, wide ? `${at(x + 28 + nameW, ry, w - 28 - nameW - 120, rh)} display:flex; align-items:center; font:italic ${small ? 12 : 13}px serif; line-height:1.25; color:${BROWN}; overflow:hidden; padding-right:8px; pointer-events:none;` : "display:none;", sk.what);
+    box("skL" + i, `${at(x + w - 118, ry, 118, rh)} display:flex; align-items:center; justify-content:flex-end; font:${small ? 12 : 13}px serif; color:${done ? "#2e7d48" : INK}; white-space:nowrap; overflow:hidden; pointer-events:none;`, done ? `${label} ✓` : label);
+    if (isNext)
+      box("skX" + i, `${at(x + 26, ry + rh / 2 - (wide ? 13 : 11), Math.min(nameW, sk.name.length * (small ? 8.4 : 10) + 16), wide ? 26 : 22)} border:1.5px solid ${PENCIL}; border-radius:50% 46% 52% 44%; transform:rotate(-2deg); pointer-events:none;`);
+    if (row.press.pressed) {
       play(SFX_TICK, 0.5);
       setMode(sk.k);
     }
   });
+  box("skFoot", `${at(x, y + n * rh + 4, w, 18)} font:italic ${wide ? 12 : 11}px serif; white-space:nowrap; overflow:hidden; color:${PENCIL}; pointer-events:none;`, `circled: start here. ${nx.name.toLowerCase()} is your thinnest page so far.`);
 }
 function fmt(n) {
   return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
@@ -1625,22 +1681,22 @@ function scoresheet(x, y, w, h, small) {
   const curRow = Math.floor((Math.max(cursor - 1, 0) + off) / 2);
   let first = Math.max(0, Math.min(rows - fit, curRow - fit + 2));
   const nW = 44, cW = (w - nW) / 2;
-  box("sheetHead", `${at(x, y, w, head)} background:linear-gradient(180deg, #5a4890, ${INK}); border-radius:8px 8px 0 0;`);
+  box("sheetHead", `${at(x, y, w, head)} background:${INK}; border-radius:0;`);
   box("sheetN", `${at(x, y + 3, nW, head)} font:700 11px serif; letter-spacing:2px; color:${PAPER}; text-align:center;`, "NO");
   box("sheetW", `${at(x + nW, y + 3, cW, head)} font:700 11px serif; letter-spacing:2px; color:${PAPER}; text-align:center;`, "WHITE");
   box("sheetB", `${at(x + nW + cW, y + 3, cW, head)} font:700 11px serif; letter-spacing:2px; color:${PAPER}; text-align:center;`, "BLACK");
   y += head;
   const shown = Math.min(fit, Math.max(rows, 1) - first);
-  box("sheetBody", `${at(x, y, w, Math.max(shown, 1) * rh)} border:1.5px solid ${INK}; border-top:none; background:rgba(255,255,255,.3);`);
+  box("sheetBody", `${at(x, y, w, Math.max(shown, 1) * rh)} border:1px solid ${INK}; border-top:none;`);
   for (let r = 0;r < shown; r++) {
     const row = first + r, yy = y + r * rh;
-    box("n" + r, `${at(x, yy, nW, rh)} font:700 12px monospace; color:${INK_SOFT}; display:flex; align-items:center; justify-content:center; border-right:1px solid ${RULE}; border-bottom:1px solid ${RULE};`, String(p0.full + row));
+    box("n" + r, `${at(x, yy, nW, rh)} font:700 12px serif; color:${INK_SOFT}; display:flex; align-items:center; justify-content:center; border-right:1px solid ${RULE}; border-bottom:1px solid ${RULE};`, String(p0.full + row));
     for (let c = 0;c < 2; c++) {
       const i = row * 2 + c - off, key = `c${r}_${c}`, cx = x + nW + c * cW;
       if (i < 0 || i >= line.length)
         continue;
       const here = i === cursor - 1, gr = grade(i);
-      const b = box(key, `${at(cx, yy, cW, rh)} display:flex; align-items:center; padding-left:${small ? 22 : 26}px; font:${here ? 700 : 400} ${small ? 13 : 14}px monospace; color:${INK}; background:${here ? "rgba(211,154,20,.35)" : "transparent"}; border-bottom:1px solid ${RULE}; border-right:1px solid ${RULE}; white-space:nowrap; overflow:hidden; &:hover { background:rgba(211,154,20,.2) }`, line[i].san, { press: true });
+      const b = box(key, `${at(cx, yy, cW, rh)} display:flex; align-items:center; padding-left:${small ? 22 : 26}px; font:${here ? 700 : 400} ${small ? 14 : 15}px serif; color:${INK}; background:${here ? "rgba(211,154,20,.35)" : "transparent"}; border-bottom:1px solid ${RULE}; border-right:1px solid ${RULE}; white-space:nowrap; overflow:hidden; &:hover { background:rgba(211,154,20,.2) }`, line[i].san, { press: true });
       if (b.press.pressed)
         goto(i + 1);
       const d = small ? 8 : 9;
