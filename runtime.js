@@ -33,10 +33,8 @@ function makeBox(spec) {
   }
   const sheet = new CSSStyleSheet();
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  if (spec.press) {
-    el.addEventListener("click", () => pendingPress.add(el));
-    el.style.cursor = "pointer";
-  }
+  el.addEventListener("click", () => pendingPress.add(el));
+  if (spec.press) el.style.cursor = "pointer";
   stage.appendChild(el);
   const box = {
     set style(css) { sheet.replaceSync(compile(id, css)); },
@@ -44,19 +42,15 @@ function makeBox(spec) {
     set text(value) { if (spec.textInput) el.value = value; else el.textContent = value; },
   };
   for (const key of Object.keys(spec)) if (!["style", "text", "press", "textInput"].includes(key)) box[key] = spec[key];
-  if (spec.press) box.press = { get pressed() { return pressed.has(el); }, held: false, released: false };
+  box.press = { get pressed() { return pressed.has(el); }, held: false, released: false };
   if (spec.textInput) box.textInput = { get focused() { return document.activeElement === el; } };
   if (spec.text !== undefined) box.text = spec.text;
   if (spec.style !== undefined) box.style = spec.style;
   return box;
 }
 
-globalThis.spawn = (spec) => makeBox(spec);
+globalThis.spawn = (spec) => ("style" in spec ? makeBox(spec) : globalThis.__sharedSpawn(spec));
 globalThis.on = (name, fn) => { if (name === "frame") callbacks.push(fn); };
-globalThis.having = () => [];
-globalThis.destroy = () => {};
-globalThis.room = { name: "", maxPlayers: 0 };
-globalThis.me = null;
 globalThis.canvas = canvas;
 globalThis.pointer = pointer;
 

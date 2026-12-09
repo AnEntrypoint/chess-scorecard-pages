@@ -1,0 +1,9 @@
+{
+  "name": "chesshelper-net-build",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nostr-tools": "^2.25.2",
+    "xstate": "^5.0.0"
+  }
+}
